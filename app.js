@@ -38,14 +38,14 @@
   });
 
   // ---------- Vistas ----------
-  // Comercial y HubSpot: todos. Actualizar datos y Usuarios: solo administradores.
+  // Comercial: todos. HubSpot, Actualizar datos y Usuarios: solo administradores.
   const views = {
     comercial: () => window.renderComercial($('#app')),
     hubspot: () => window.renderHubspot($('#app')),
     importar: () => window.renderImportar($('#app')),
     usuarios: () => window.renderUsuarios($('#app')),
   };
-  const soloAdmin = ['importar', 'usuarios'];
+  const soloAdmin = ['hubspot', 'importar', 'usuarios'];
   function currentView() {
     const v = location.hash.slice(1);
     return views[v] && (!soloAdmin.includes(v) || A().esAdmin()) ? v : 'comercial';

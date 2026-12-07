@@ -257,8 +257,8 @@
     for (const [pid, { usuario, llave }] of Object.entries(pors)) {
       const c = cs.find((x) => normUsuario(x.usuario) === normUsuario(usuario));
       if (!c) continue;
-      // Sus filas: las de su asesor de SAP y, en HubSpot, los negocios donde es propietario o copropietario
-      const suyo = (r) => r.asesor === c.asesor || r.propietario === c.asesor || r.copropietario === c.asesor;
+      // Sus filas: las de su asesor de SAP (los negocios de HubSpot no van: esa pestaña es solo para administradores)
+      const suyo = (r) => r.asesor === c.asesor;
       cajas[pid] = await cifrarJSON({
         generado, corte, cuentas: [c], tareasToken: tt,
         tareas: ts.filter((t) => normUsuario(t.responsable) === normUsuario(usuario)),

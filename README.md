@@ -12,7 +12,7 @@ puede tardar unos minutos más).
 La pestaña **HubSpot** mide la gestión de los negocios: conversión a Pedido / Facturación desde cada etapa del
 pipeline, por propietario y por copropietario (campo `usuario_personalizado`), con filtros de periodo (fecha de
 creación del negocio). Los negocios los trae el sincronizador con un token de una App privada de HubSpot de solo
-lectura. Cada asesor ve solo los negocios donde es propietario o copropietario.
+lectura. Solo la ven los administradores.
 
 ## Publicar en GitHub Pages
 
