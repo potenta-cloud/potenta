@@ -348,3 +348,4 @@ body.sin-sesion #app { flex: 1; display: flex; align-items: center; justify-cont
 .s-per { background: var(--bad); opacity: .55; }
 .sleg { display: inline-flex; align-items: center; gap: 6px; font-size: .8rem; color: var(--muted); }
 .sleg i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-left: 6px; }
+tr.sel td { background: var(--accent-soft); }
