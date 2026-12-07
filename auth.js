@@ -143,7 +143,6 @@
     let llave;
     try { llave = await desenvolver(entrada, clave); } catch { throw new Error('Usuario o contraseña incorrectos.'); }
     aplicar(j, llave, await abrirDatos(j, llave, entrada), usuario, entrada);
-    await cargarTareas(true).catch(() => {});
     guardarSesion(sesion.usuario, recordar);
   }
   async function restaurar() {
@@ -156,25 +155,20 @@
       if (!entrada) throw new Error('sin acceso');
       const llave = fromB64(s.llave);
       aplicar(j, llave, await abrirDatos(j, llave, entrada), s.usuario, entrada);
-      await cargarTareas(true).catch(() => {});
       try { sessionStorage.setItem(SKEY, JSON.stringify(s)); } catch {}
       return true;
     } catch { salir(); return false; }
   }
-  // Vuelve a bajar el archivo (para ver tareas o datos nuevos) sin cerrar la sesión si algo falla
+  // Vuelve a bajar el archivo (para ver datos nuevos) sin cerrar la sesión si algo falla
   async function refrescar() {
     if (!sesion || !raw) return false;
     try {
       const j = await bajarArchivo();
-      let cambio = false;
-      if (!archivo || j.iv !== archivo.iv) {
-        const entrada = j.usuarios[await idUsuario(sesion.usuario)];
-        if (!entrada) { salir(); return true; }
-        aplicar(j, raw, await abrirDatos(j, raw, entrada), sesion.usuario, entrada);
-        cambio = true;
-      }
-      if (await cargarTareas().catch(() => false)) cambio = true;
-      return cambio;
+      if (archivo && j.iv === archivo.iv) return false; // sin cambios
+      const entrada = j.usuarios[await idUsuario(sesion.usuario)];
+      if (!entrada) { salir(); return true; }
+      aplicar(j, raw, await abrirDatos(j, raw, entrada), sesion.usuario, entrada);
+      return true;
     } catch { return false; }
   }
   function salir() {

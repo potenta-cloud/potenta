@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Potenta · Gestión</title>
-  <meta name="description" content="Gestión interna de Potenta: pedidos, inventario y tareas.">
+  <title>Potenta · Comercial</title>
+  <meta name="description" content="Revisión comercial de Potenta: ventas, metas y cotizaciones.">
   <link rel="icon" type="image/svg+xml" href="assets/potenta-icono.svg">
   <meta name="theme-color" content="#E85400">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -14,16 +14,14 @@
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="#resumen" aria-label="Potenta · inicio">
+    <a class="brand" href="#comercial" aria-label="Potenta · inicio">
       <img class="brand-icon" src="assets/potenta-icono.svg" alt="" width="34" height="37">
       <span class="brand-text"><span class="brand-name">POTENTA</span></span>
     </a>
     <nav class="tabs" id="tabs">
-      <a href="#resumen" data-view="resumen">Resumen</a>
-      <a href="#pedidos" data-view="pedidos">Pedidos</a>
-      <a href="#inventario" data-view="inventario">Inventario</a>
-      <a href="#tareas" data-view="tareas">Tareas</a>
       <a href="#comercial" data-view="comercial">Comercial</a>
+      <a href="#importar" data-view="importar" data-admin hidden>Actualizar datos</a>
+      <a href="#usuarios" data-view="usuarios" data-admin hidden>Usuarios</a>
     </nav>
     <div class="actions">
       <button class="ghost" id="btn-theme" title="Cambiar tema" aria-label="Cambiar tema">☾</button>
@@ -34,15 +32,8 @@
         <button data-act="usuarios" data-admin>Usuarios…</button>
         <button data-act="excel-comercial" data-admin>Actualizar comercial desde Excel…</button>
         <hr data-admin>
-        <button data-act="export" data-local>Exportar respaldo (.json)</button>
-        <button data-act="import" data-local>Importar respaldo (.json)…</button>
-        <button data-act="csv">Exportar vista actual (.csv)</button>
-        <button data-act="demo" data-local>Cargar datos de ejemplo</button>
-        <button data-act="reset" class="danger" data-local>Borrar datos locales</button>
-        <hr>
         <button data-act="salir">Cerrar sesión</button>
       </div>
-      <input type="file" id="file-import" accept="application/json" hidden>
     </div>
   </header>
 
@@ -62,7 +53,7 @@
 
   <div id="toast" role="status" aria-live="polite"></div>
 
-  <footer class="foot container" id="foot-info">Datos comerciales cifrados; solo usuarios autorizados pueden verlos. Las tareas se comparten con el equipo; pedidos e inventario se guardan en este navegador (<b>Menú → Exportar respaldo</b> para copiarlos).</footer>
+  <footer class="foot container" id="foot-info">Datos comerciales de SAP cifrados; solo usuarios autorizados pueden verlos.</footer>
 
   <p class="firma">Hecho por: <b>Michael Puesca</b></p>
 

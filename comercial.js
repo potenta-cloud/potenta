@@ -34,7 +34,8 @@
     if (!data) { root.innerHTML = '<p class="muted">Inicia sesión para ver el dashboard.</p>'; return; }
     if (!data.facturas.length) { root.innerHTML = '<div class="page-head"><h1>Dashboard comercial</h1></div><div class="card"><p class="muted" style="margin:0">Todavía no hay ventas registradas a tu nombre en los datos de SAP.</p></div>'; return; }
     const asesor = window.PotentaAuth.esAsesor();
-    if (data !== ultimos) { ultimos = data; f.anio = null; f.meses = []; } // datos nuevos (p. ej. tras importar un Excel)
+    // Datos nuevos (sincronizador o Excel): se mantienen los filtros si el año elegido sigue existiendo
+    if (data !== ultimos) { ultimos = data; if (!data.facturas.some((r) => r.anio === f.anio)) { f.anio = null; f.meses = []; } }
     if (f.anio == null) f.anio = Math.max(...data.facturas.map((r) => r.anio));
     const ms = mesesEf();
     const base = data.facturas.filter((r) => r.anio === f.anio && pasa(r));
