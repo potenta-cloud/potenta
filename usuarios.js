@@ -17,6 +17,22 @@
     const yo = A.sesion().usuario.toLowerCase();
     const cs = A.cuentas().sort((a, b) => (ORDEN[a.rol] - ORDEN[b.rol]) || a.usuario.localeCompare(b.usuario, 'es'));
     const asesores = A.asesoresSAP();
+    // Grupo de cada asesor: todos los nombres de SAP y de HubSpot, con el grupo que tienen hoy
+    const nn = (x) => String(x ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+    const d = A.datos() || {};
+    const nombres = new Map(), deDatos = new Map();
+    const asignados = new Map((d.grupos || []).map((g) => [nn(g.asesor), g.region]));
+    const sumar = (n, reg) => {
+      n = String(n ?? '').trim(); if (!n || n.startsWith('(')) return;
+      const k = nn(n); if (!nombres.has(k)) nombres.set(k, n);
+      if (reg && reg !== 'Sin asignar' && !deDatos.has(k)) deDatos.set(k, reg);
+    };
+    (d.grupos || []).forEach((g) => sumar(g.asesor));
+    [...(d.metas || []), ...(d.procesos || []), ...(d.facturas || []), ...(d.cotizaciones || [])].forEach((r) => sumar(r.asesor, r.region));
+    (d.negocios || []).forEach((r) => { sumar(r.propietario); sumar(r.copropietario); });
+    const filasG = [...nombres].map(([k, n]) => ({ n, region: asignados.get(k) || deDatos.get(k) || 'Sin asignar', aqui: asignados.has(k) }))
+      .sort((a, b) => (b.region === 'Sin asignar') - (a.region === 'Sin asignar') || a.n.localeCompare(b.n, 'es'));
+    const faltan = filasG.filter((x) => x.region === 'Sin asignar').length;
     const optsAsesor = (sel) => `<option value="">Elige el asesor de SAP…</option>${asesores.map((x) => `<option ${x === sel ? 'selected' : ''}>${esc(x)}</option>`).join('')}`;
     root.innerHTML = `
       <div class="page-head"><h1>Usuarios</h1><span class="muted">${cs.length} con acceso</span></div>
@@ -33,6 +49,18 @@
           </tr>`).join('')}</tbody>
         </table></div>
         <p class="muted" style="font-size:.85rem;margin:10px 0 0"><b>Administrador:</b> ve todo, actualiza datos y gestiona usuarios. <b>Lector:</b> consulta todo. <b>Asesor:</b> solo ve sus propias ventas, metas, cotizaciones y clientes; sus datos van cifrados aparte, así que no puede ver los de los demás.</p>
+      </div>
+
+      <div class="card" style="margin-bottom:16px" id="u-grupos">
+        <div class="card-head"><h2>Grupo de cada asesor</h2>${faltan ? `<span class="badge warn">${faltan} sin grupo</span>` : '<span class="badge ok">Todos con grupo</span>'}</div>
+        <p class="muted" style="margin-top:0;font-size:.85rem">Elige si cada asesor es de <b>Costa</b> o de <b>Sierra</b>. Lo que elijas aquí manda sobre lo que traiga SAP y se usa en Comercial, HubSpot, el sincronizador y el Excel. Cuando entre un asesor nuevo, aparecerá arriba como <b>Sin asignar</b>.</p>
+        <div class="table-wrap flat scroll" style="max-height:420px"><table>
+          <thead><tr><th class="nosort">Asesor</th><th class="nosort">Grupo</th><th class="nosort">De dónde sale</th></tr></thead>
+          <tbody>${filasG.map((x) => `<tr data-g="${esc(x.n)}"><td><b>${esc(x.n)}</b></td>
+            <td><select data-grupo style="width:auto">${['Costa', 'Sierra', 'Sin asignar'].map((r) => `<option ${x.region === r ? 'selected' : ''}>${r}</option>`).join('')}</select></td>
+            <td class="muted" style="font-size:.85rem">${x.aqui ? 'Asignado aquí' : x.region === 'Sin asignar' ? '<span class="badge warn">Falta asignar</span>' : 'Según SAP'}</td></tr>`).join('') || '<tr><td colspan="3" class="empty">Todavía no hay asesores en los datos.</td></tr>'}</tbody>
+        </table></div>
+        <button class="primary" id="u-guardar-grupos" style="margin-top:12px">Guardar grupos y publicar</button>
       </div>
 
       <form class="card" id="u-alta" style="margin-bottom:16px">
@@ -76,6 +104,10 @@
       if (rol === 'asesor' && !asesor) return aviso('Elige a qué asesor de SAP corresponde este usuario.');
       if (A.cuentas().some((c) => c.usuario.toLowerCase() === u.toLowerCase())) return aviso('Ese usuario ya existe. Usa "Cambiar contraseña" si quieres restablecerla.');
       ejecutar({ altas: [{ usuario: u, clave: c1, rol, asesor }] }, `Agrega usuario ${u}`, `Usuario "${u}" agregado.`, e.submitter);
+    };
+    $('#u-guardar-grupos', root).onclick = (e) => {
+      const grupos = $$('tr[data-g]', root).map((tr) => ({ asesor: tr.dataset.g, region: $('[data-grupo]', tr).value })).filter((g) => g.region !== 'Sin asignar');
+      ejecutar({ datos: { grupos } }, 'Asigna grupo Costa / Sierra a los asesores', `Grupos guardados (${grupos.length} asesores).`, e.currentTarget);
     };
     const verAsesor = () => { $('#u-asesor-box', root).hidden = $('#u-rol', root).value !== 'asesor'; };
     $('#u-rol', root).onchange = verAsesor; verAsesor();

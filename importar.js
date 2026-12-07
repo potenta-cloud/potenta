@@ -189,7 +189,10 @@
     [...(st.actual?.facturas || []), ...(st.actual?.metas || [])].forEach((r) => { if (r.region && r.region !== 'Sin asignar') regMap.set(r.asesor, r.region); });
     COSTA.forEach((a) => regMap.set(a, 'Costa')); SIERRA.forEach((a) => regMap.set(a, 'Sierra'));
     st.metas.forEach((m) => { if (m.region && m.region !== 'Sin asignar') regMap.set(m.asesor, m.region); });
-    const region = (a) => regMap.get(a) || 'Sin asignar';
+    // El grupo asignado en Usuarios manda sobre todo lo demás
+    const nn = (x) => String(x ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+    const asignado = new Map((st.actual?.grupos || []).map((g) => [nn(g.asesor), g.region]));
+    const region = (a) => asignado.get(nn(a)) || regMap.get(a) || 'Sin asignar';
 
     const leer = (clave) => {
       const s = st.sel[clave]; if (!s?.hoja) return null;

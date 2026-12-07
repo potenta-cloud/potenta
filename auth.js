@@ -34,6 +34,8 @@
     metas: ['asesor', 'region', 'tipo', 'empresa', 'meta'],
     productos: ['anio', 'mes', 'factura', 'cartera', 'asesor', 'region', 'empresa', 'marca', 'cantidad', 'valor'],
     procesos: ['asesor', 'proceso', 'rol', 'region'],
+    // Grupo (Costa / Sierra) que el administrador asignó a cada asesor: manda sobre el que traen los datos
+    grupos: ['asesor', 'region'],
     // Negocios de HubSpot: etapa actual y etapas por las que pasó (letras, ver hubspot.js)
     // fseg/fped/ffac/fper: fecha en que entró a Seguimiento, Pedido, Facturación y Cierre perdido
     negocios: ['id', 'creado', 'anio', 'mes', 'etapa', 'paso', 'valor', 'propietario', 'copropietario', 'nombre', 'fseg', 'fped', 'ffac', 'fper'],
@@ -45,6 +47,13 @@
   const toB64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(s); };
   const rnd = (n) => crypto.getRandomValues(new Uint8Array(n));
   const normUsuario = (u) => String(u || '').trim().toLowerCase();
+  const normNombre = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  // Aplica a todas las filas el grupo asignado a mano en Usuarios → Grupo de cada asesor
+  function aplicarGrupos(d) {
+    const g = new Map((d.grupos || []).filter((x) => x.asesor && (x.region === 'Costa' || x.region === 'Sierra')).map((x) => [normNombre(x.asesor), x.region]));
+    if (g.size) for (const n of ['facturas', 'cotizaciones', 'productos', 'metas', 'procesos']) for (const r of d[n] || []) { const v = g.get(normNombre(r.asesor)); if (v) r.region = v; }
+    return d;
+  }
   async function idUsuario(u) {
     const h = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(`potenta|${normUsuario(u)}`)));
     return [...h.slice(0, 16)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -116,7 +125,7 @@
     const plano = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(caja.iv) }, k, fromB64(caja.data));
     const json = JSON.parse(await new Response(new Blob([plano]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
     return {
-      datos: { generado: json.generado, corte: json.corte, ...Object.fromEntries(Object.keys(COLS).map((n) => [n, json[n] ? filas(json[n]) : []])) },
+      datos: aplicarGrupos({ generado: json.generado, corte: json.corte, ...Object.fromEntries(Object.keys(COLS).map((n) => [n, json[n] ? filas(json[n]) : []])) }),
       cuentas: json.cuentas || [],
       tareas: json.tareas || [],
       porciones: json.porciones || {},
@@ -214,7 +223,7 @@
     if (!raw || sesion?.rol !== 'admin') throw new Error('Solo un administrador puede publicar cambios.');
     if (!token) throw new Error('Falta el token de GitHub. Pégalo en Menú → Usuarios.');
     // Lo que no viene en "nuevos" se conserva (p. ej. el Excel de SAP no trae los negocios de HubSpot)
-    const d = nuevos ? { ...datos, ...nuevos } : datos;
+    const d = aplicarGrupos(nuevos ? { ...datos, ...nuevos } : datos);
     const tt = nuevoTT !== undefined ? nuevoTT : tareasToken;
     const ts = tt ? [] : (nuevasTareas || tareas); // con repositorio de tareas, el archivo principal ya no las lleva
     let cs = cuentas.map((c) => ({ ...c }));

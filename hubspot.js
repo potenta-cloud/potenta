@@ -61,7 +61,7 @@
     }
     // Grupo (Costa / Sierra) de cada asesor: el mismo que tiene en SAP
     const regiones = new Map();
-    [...(data.facturas || []), ...(data.cotizaciones || []), ...(data.metas || [])]
+    [...(data.facturas || []), ...(data.cotizaciones || []), ...(data.metas || []), ...(data.grupos || [])]
       .forEach((r) => { if (r.asesor && r.region && r.region !== 'Sin asignar') regiones.set(norm(r.asesor), r.region); });
     const grupoDe = (r) => regiones.get(norm(r.propietario)) || 'Sin asignar';
 
