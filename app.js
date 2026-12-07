@@ -38,9 +38,10 @@
   });
 
   // ---------- Vistas ----------
-  // Comercial: todos. Actualizar datos y Usuarios: solo administradores.
+  // Comercial y HubSpot: todos. Actualizar datos y Usuarios: solo administradores.
   const views = {
     comercial: () => window.renderComercial($('#app')),
+    hubspot: () => window.renderHubspot($('#app')),
     importar: () => window.renderImportar($('#app')),
     usuarios: () => window.renderUsuarios($('#app')),
   };
@@ -98,7 +99,7 @@
   // No refresca en Actualizar datos ni en Usuarios, para no perder lo que se esté escribiendo.
   let ultimoRefresco = Date.now();
   async function refrescar() {
-    if (document.hidden || dlg.open || currentView() !== 'comercial' || Date.now() - ultimoRefresco < 20000) return;
+    if (document.hidden || dlg.open || !['comercial', 'hubspot'].includes(currentView()) || Date.now() - ultimoRefresco < 20000) return;
     ultimoRefresco = Date.now();
     if (await A().refrescar()) render();
   }

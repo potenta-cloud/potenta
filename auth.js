@@ -34,6 +34,8 @@
     metas: ['asesor', 'region', 'tipo', 'empresa', 'meta'],
     productos: ['anio', 'mes', 'factura', 'cartera', 'asesor', 'region', 'empresa', 'marca', 'cantidad', 'valor'],
     procesos: ['asesor', 'proceso', 'rol', 'region'],
+    // Negocios de HubSpot: etapa actual y etapas por las que pasó (letras, ver hubspot.js)
+    negocios: ['id', 'creado', 'anio', 'mes', 'etapa', 'paso', 'valor', 'propietario', 'copropietario'],
   };
 
   // ---------- Utilidades de cifrado ----------
@@ -113,7 +115,7 @@
     const plano = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(caja.iv) }, k, fromB64(caja.data));
     const json = JSON.parse(await new Response(new Blob([plano]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
     return {
-      datos: { generado: json.generado, corte: json.corte, ...Object.fromEntries(Object.keys(COLS).map((n) => [n, filas(json[n])])) },
+      datos: { generado: json.generado, corte: json.corte, ...Object.fromEntries(Object.keys(COLS).map((n) => [n, json[n] ? filas(json[n]) : []])) },
       cuentas: json.cuentas || [],
       tareas: json.tareas || [],
       porciones: json.porciones || {},
@@ -210,7 +212,8 @@
   async function publicar({ datos: nuevos, tareas: nuevasTareas, altas = [], bajas = [], tareasToken: nuevoTT }, mensaje, token) {
     if (!raw || sesion?.rol !== 'admin') throw new Error('Solo un administrador puede publicar cambios.');
     if (!token) throw new Error('Falta el token de GitHub. Pégalo en Menú → Usuarios.');
-    const d = nuevos || datos;
+    // Lo que no viene en "nuevos" se conserva (p. ej. el Excel de SAP no trae los negocios de HubSpot)
+    const d = nuevos ? { ...datos, ...nuevos } : datos;
     const tt = nuevoTT !== undefined ? nuevoTT : tareasToken;
     const ts = tt ? [] : (nuevasTareas || tareas); // con repositorio de tareas, el archivo principal ya no las lleva
     let cs = cuentas.map((c) => ({ ...c }));
@@ -254,7 +257,8 @@
     for (const [pid, { usuario, llave }] of Object.entries(pors)) {
       const c = cs.find((x) => normUsuario(x.usuario) === normUsuario(usuario));
       if (!c) continue;
-      const suyo = (r) => r.asesor === c.asesor;
+      // Sus filas: las de su asesor de SAP y, en HubSpot, los negocios donde es propietario o copropietario
+      const suyo = (r) => r.asesor === c.asesor || r.propietario === c.asesor || r.copropietario === c.asesor;
       cajas[pid] = await cifrarJSON({
         generado, corte, cuentas: [c], tareasToken: tt,
         tareas: ts.filter((t) => normUsuario(t.responsable) === normUsuario(usuario)),
@@ -271,7 +275,7 @@
     // Actualiza el estado local de inmediato
     archivo = nuevo; cuentas = cs; porciones = pors; tareasToken = tt;
     if (!tt) tareas = ts;
-    if (nuevos) datos = { generado, corte, ...nuevos };
+    if (nuevos) datos = { ...d, generado, corte };
     const yo = cs.find((c) => normUsuario(c.usuario) === normUsuario(sesion.usuario));
     if (yo) sesion.rol = yo.rol;
     return contenido;
