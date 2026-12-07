@@ -35,7 +35,8 @@
     productos: ['anio', 'mes', 'factura', 'cartera', 'asesor', 'region', 'empresa', 'marca', 'cantidad', 'valor'],
     procesos: ['asesor', 'proceso', 'rol', 'region'],
     // Negocios de HubSpot: etapa actual y etapas por las que pasó (letras, ver hubspot.js)
-    negocios: ['id', 'creado', 'anio', 'mes', 'etapa', 'paso', 'valor', 'propietario', 'copropietario'],
+    // fseg/fped/ffac/fper: fecha en que entró a Seguimiento, Pedido, Facturación y Cierre perdido
+    negocios: ['id', 'creado', 'anio', 'mes', 'etapa', 'paso', 'valor', 'propietario', 'copropietario', 'nombre', 'fseg', 'fped', 'ffac', 'fper'],
   };
 
   // ---------- Utilidades de cifrado ----------
