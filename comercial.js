@@ -119,10 +119,17 @@
       const o = cam.get(k); o.fa += r.valor; o.n++; o.cli.add(r.cliente);
     });
     const metaTipo = (g) => sum(metas.filter((x) => x.tipo === g), (x) => x.meta);
+    // Meta de la empresa por cartera (Actualizar datos → Metas por cartera): solo para administradores y lectores
+    // y sin filtros de región, empresa, proceso ni asesor, porque es la meta de toda la empresa
+    const verMetaCartera = !window.PotentaAuth.esAsesor() && f.region === 'Todas' && f.empresa === 'Ambas' && f.proceso === 'Todos' && !f.asesor;
+    const metaCart = new Map(verMetaCartera ? window.PotentaAuth.metasCarteraDe(data).map((x) => [String(x.cartera).trim().toUpperCase(), Number(x.meta) * nM]) : []);
+    metaCart.forEach((_, k) => { if (!cam.has(k)) cam.set(k, { c: k, g: grupoCartera(k), fa: 0, n: 0, cli: new Set() }); });
+    cam.forEach((o) => { o.me = metaCart.get(o.c) || 0; o.p = o.me > 0 ? (o.fa / o.me) * 100 : null; });
     const gruposCartera = GRUPOS_CARTERA.map(([g, cods]) => {
       const xs = [...cam.values()].filter((c) => c.g === g)
         .sort((a, b) => (cods.indexOf(a.c) + 1 || 99) - (cods.indexOf(b.c) + 1 || 99) || b.fa - a.fa);
-      const fa = sum(xs, (c) => c.fa), me = g === 'Global' || g === 'Foránea' ? metaTipo(g) : 0;
+      const mc = sum(xs, (c) => c.me);
+      const fa = sum(xs, (c) => c.fa), me = mc || (g === 'Global' || g === 'Foránea' ? metaTipo(g) : 0);
       return { g, cods, xs, fa, me, p: me > 0 ? (fa / me) * 100 : null };
     }).filter((x) => x.fa || x.me || x.g !== 'Otras');
     // Carteras de Sierra facturadas por asesores de Costa: aparte, para validarlas como Costa
@@ -339,11 +346,13 @@
 
       <div class="card" style="margin-bottom:16px">
         <h2>Ventas por cartera</h2>
-        <p class="muted" style="margin-top:0;font-size:.85rem">Global: C1, C2 y C3 · Foránea: C5, C7 y C8 · Sierra: S2, S3, PDV y CAP · Otras: el resto. La meta de Global y Foránea es la que se carga en las metas mensuales.</p>
+        <p class="muted" style="margin-top:0;font-size:.85rem">Global: C1, C2 y C3 · Foránea: C5, C7 y C8 · Sierra: S2, S3, PDV y CAP · Otras: el resto. ${verMetaCartera ? `Cada cartera frente a su meta${nM > 1 ? ` (${nM} meses)` : ''}; la meta del grupo es la suma de sus carteras. Las metas por cartera se editan en Actualizar datos.` : window.PotentaAuth.esAsesor() ? '' : 'Las metas por cartera son de toda la empresa: se muestran sin filtros de región, empresa, proceso ni asesor.'}</p>
         ${gruposCartera.map((x) => { const [, c] = estado(x.p); return `<div class="cart-grupo">
           <div class="cart-head"><b>${esc(x.g)}</b> <span class="muted">${x.cods.length ? esc(x.cods.join(' · ')) : 'otras carteras'}</span>
             <span class="cart-tot">${money(x.fa)}${x.me ? ` <span class="badge ${c}">${pct(x.p)}</span> <span class="muted">de ${money(x.me)}</span>` : ` <span class="muted">· ${pct(facturado ? (x.fa / facturado) * 100 : null)} del total</span>`}</span></div>
-          <div class="cart-grid">${x.xs.map((k) => `<div class="kpi tile"><div class="label">Cartera ${esc(k.c)}</div><div class="value" style="font-size:1.15rem">${money(k.fa)}</div><div class="sub">${pct(facturado ? (k.fa / facturado) * 100 : null)} · ${int(k.n)} fact. · ${int(k.cli.size)} cli.</div></div>`).join('')
+          <div class="cart-grid">${x.xs.map((k) => { const [et, ec] = estado(k.p); return `<div class="kpi tile"><div class="label">Cartera ${esc(k.c)}</div><div class="value" style="font-size:1.15rem">${money(k.fa)}</div><div class="sub">${k.me
+              ? `<span class="badge ${ec}" title="${et}">${pct(k.p)}</span> de ${money(k.me)}<br>${k.fa >= k.me ? `Superada por ${money(k.fa - k.me)}` : `Faltan ${money(k.me - k.fa)}`} · ${int(k.n)} fact.`
+              : `${pct(facturado ? (k.fa / facturado) * 100 : null)} del total · ${int(k.n)} fact. · ${int(k.cli.size)} cli.`}</div></div>`; }).join('')
             || x.cods.map((k) => `<div class="kpi tile vacio"><div class="label">Cartera ${esc(k)}</div><div class="value" style="font-size:1.15rem">$0</div><div class="sub">Sin facturas</div></div>`).join('')}</div>
         </div>`; }).join('')}
         ${cruceSierra.length ? `<div class="cart-cruce">

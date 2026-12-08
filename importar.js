@@ -113,6 +113,7 @@
   };
 
   const PROCESOS = ['Automatización', 'Instrumentación'];
+  const GRUPOS_CART = [['Global', ['C1', 'C2', 'C3']], ['Foránea', ['C5', 'C7', 'C8']], ['Sierra', ['S2', 'S3', 'PDV', 'CAP']]];
   const CARGOS = [['ATD', 'ATD'], ['ATV', 'ATV'], ['Asesor comercial', 'Asesor comercial'], ['Líder', 'Líder comercial']];
 
   // ---------- Estado ----------
@@ -120,7 +121,7 @@
     clave: '', actual: null, // datos descifrados vigentes
     libros: [],              // { nombre, wb }
     sel: {},                 // por conjunto: { hoja: 'archivo::hoja', map: {campo: idx} }
-    metas: [], procesos: [], equipo: [],
+    metas: [], procesos: [], equipo: [], metasCartera: [],
     resultado: null,         // datos nuevos procesados
     msg: '',
   };
@@ -283,7 +284,7 @@
     const actual = st.actual || { facturas: [], productos: [], cotizaciones: [], metas: [], procesos: [] };
     st.resultado = errores.length ? null : {
       facturas: facturas || actual.facturas, productos: productos || actual.productos, cotizaciones: cotizaciones || actual.cotizaciones,
-      metas, procesos: st.procesos, equipo, nuevos: { facturas: !!facturas, productos: !!productos, cotizaciones: !!cotizaciones },
+      metas, procesos: st.procesos, equipo, metasCartera: st.metasCartera.filter((x) => String(x.cartera).trim() && Number(x.meta) > 0).map((x) => ({ cartera: String(x.cartera).trim().toUpperCase(), meta: Number(x.meta) })), nuevos: { facturas: !!facturas, productos: !!productos, cotizaciones: !!cotizaciones },
     };
     return { avisos, errores };
   }
@@ -299,6 +300,7 @@
       st.metas = st.actual.metas.map((m) => ({ ...m }));
       st.procesos = st.actual.procesos;
       st.equipo = A().equipoDe(st.actual).map((x) => ({ ...x }));
+      st.metasCartera = A().metasCarteraDe(st.actual).map((x) => ({ ...x }));
     }
     const todas = hojas();
     const seccion = (clave) => {
@@ -357,7 +359,18 @@
         <p class="muted" style="margin:8px 0 0;font-size:.85rem">Puedes agregar a alguien que todavía no factura: escribe su nombre tal como aparecerá en SAP. Desde que empiece a facturar, sus ventas se suman solas a su meta. Si un asesor comercial no tiene meta, su proceso usa la suma de las metas de sus ATD y ATV.</p>
       </section>
       <section class="card imp-sec">
-        <h2>${st.libros.length ? '4' : '3'}. Equipo comercial</h2>
+        <div class="card-head"><h2>${st.libros.length ? '4' : '3'}. Metas mensuales por cartera</h2><span class="muted" style="font-size:.85rem">Total mensual: <b>${money(st.metasCartera.reduce((s, x) => s + (Number(x.meta) || 0), 0))}</b></span></div>
+        <p class="muted" style="margin-top:0">Meta de toda la empresa por cartera. La meta de cada grupo es la suma de sus carteras: ${GRUPOS_CART.map(([g, cs]) => `${g} ${money(st.metasCartera.filter((x) => cs.includes(String(x.cartera).trim().toUpperCase())).reduce((s, x) => s + (Number(x.meta) || 0), 0))}`).join(' · ')}.</p>
+        <div class="table-wrap flat"><table class="mcart-tbl"><thead><tr><th class="nosort">Grupo</th><th class="nosort">Cartera</th><th class="nosort num">Meta mensual</th><th class="nosort"></th></tr></thead>
+          <tbody>${st.metasCartera.map((x, i) => { const c = String(x.cartera).trim().toUpperCase(); return `<tr data-c="${i}">
+            <td class="muted">${(GRUPOS_CART.find(([, cs]) => cs.includes(c)) || ['Otras'])[0]}</td>
+            <td><input data-mc="cartera" value="${esc(x.cartera)}" style="max-width:120px"></td>
+            <td><input data-mc="meta" type="number" min="0" step="0.01" value="${esc(x.meta)}" style="text-align:right"></td>
+            <td><button class="icon" data-delmc="${i}" title="Quitar">✕</button></td></tr>`; }).join('')}</tbody></table></div>
+        <div class="toolbar" style="margin-top:8px"><button class="small" id="imp-addmc">+ Agregar cartera</button> <button class="small ghost" id="imp-basemc">Restablecer metas iniciales</button></div>
+      </section>
+      <section class="card imp-sec">
+        <h2>${st.libros.length ? '5' : '4'}. Equipo comercial</h2>
         <p class="muted" style="margin-top:0">Ubica a cada asesor en su proceso y cargo. Esto decide qué ve cada usuario con rol <b>Asesor</b>:
           <b>ATD</b> y <b>ATV</b> ven solo sus propias ventas y su aporte; el <b>asesor comercial</b> ve a los ATD y ATV de su proceso; el <b>líder</b> ve todo el equipo.
           El usuario se vincula al asesor en Usuarios. Se guarda al publicar.</p>
@@ -366,7 +379,7 @@
         <div class="toolbar" style="margin-top:8px"><button class="small" id="imp-addeq">+ Agregar al equipo</button> <button class="small ghost" id="imp-baseeq">Restablecer equipo inicial</button></div>
       </section>
       <section class="card imp-sec">
-        <h2>${st.libros.length ? '5' : '4'}. Revisar y publicar</h2>
+        <h2>${st.libros.length ? '6' : '5'}. Revisar y publicar</h2>
         <div id="imp-prev"></div>
         <div class="form-grid" style="margin-top:12px">
           <div class="full"><label for="imp-token">Token de GitHub <span class="muted">(se guarda solo en este navegador)</span></label>
@@ -406,6 +419,7 @@
         ${fila('Productos', r.productos, r.nuevos.productos, r.productos.reduce((s, x) => s + x.valor, 0))}
         ${fila('Cotizaciones', r.cotizaciones, r.nuevos.cotizaciones, r.cotizaciones.reduce((s, x) => s + x.valor, 0))}
         <tr><td><b>Metas</b></td><td><span class="badge info">Editadas aquí</span></td><td class="num">${int(r.metas.length)}</td><td class="num">${money(r.metas.reduce((s, x) => s + x.meta, 0))}/mes</td><td>—</td></tr>
+        <tr><td><b>Metas por cartera</b></td><td><span class="badge info">Editadas aquí</span></td><td class="num">${int(r.metasCartera.length)}</td><td class="num">${money(r.metasCartera.reduce((s, x) => s + x.meta, 0))}/mes</td><td>—</td></tr>
         <tr><td><b>Equipo comercial</b></td><td><span class="badge info">Editado aquí</span></td><td class="num">${int(r.equipo.length)}</td><td class="num">—</td><td>—</td></tr>
       </tbody></table></div>` : ''}
       ${avisos.map((a) => `<p class="muted" style="margin:6px 0 0;font-size:.9rem">⚠ ${esc(a)}</p>`).join('')}`;
@@ -471,6 +485,16 @@
     });
     $$('[data-deleq]', root).forEach((b) => b.onclick = () => { st.equipo.splice(Number(b.dataset.deleq), 1); rerender(); });
     $('#imp-addeq', root).onclick = () => { st.equipo.push({ asesor: '', proceso: PROCESOS[0], cargo: 'ATD' }); rerender(); };
+    $$('.mcart-tbl tbody tr', root).forEach((tr) => {
+      const x = st.metasCartera[Number(tr.dataset.c)];
+      $$('[data-mc]', tr).forEach((el) => {
+        el.oninput = () => { x[el.dataset.mc] = el.dataset.mc === 'meta' ? Number(el.value) : el.value; actualizarPrevia(root); };
+        el.onchange = () => rerender();
+      });
+    });
+    $$('[data-delmc]', root).forEach((b) => b.onclick = () => { st.metasCartera.splice(Number(b.dataset.delmc), 1); rerender(); });
+    $('#imp-addmc', root).onclick = () => { st.metasCartera.push({ cartera: '', meta: 0 }); rerender(); };
+    $('#imp-basemc', root).onclick = () => { st.metasCartera = A().metasCarteraBase(); rerender(); };
     $('#imp-baseeq', root).onclick = () => { st.equipo = A().equipoBase(); rerender(); };
     $('#imp-addmeta', root).onclick = () => { st.metas.push({ asesor: '', region: 'Costa', empresa: 'ST', tipo: 'Global', meta: 0 }); rerender(); };
 
@@ -484,7 +508,7 @@
         const r = st.resultado;
         if (!r) throw new Error('Corrige los errores marcados antes de continuar.');
         const resumen = `${int(r.facturas.length)} facturas, ${int(r.cotizaciones.length)} cotizaciones, ${int(r.productos.length)} líneas`;
-        await A().publicar({ datos: { facturas: r.facturas, productos: r.productos, cotizaciones: r.cotizaciones, metas: r.metas, procesos: r.procesos, equipo: r.equipo } },
+        await A().publicar({ datos: { facturas: r.facturas, productos: r.productos, cotizaciones: r.cotizaciones, metas: r.metas, procesos: r.procesos, equipo: r.equipo, metasCartera: r.metasCartera } },
           `Actualiza datos comerciales desde Excel (${resumen})`, token);
         st.actual = A().datos();
         mensaje(`✔ Publicado (${resumen}). El equipo lo verá en el enlace en 1 a 10 minutos, cuando GitHub termine de actualizar la página.`);

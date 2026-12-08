@@ -38,6 +38,8 @@
     grupos: ['asesor', 'region'],
     // Equipo comercial: proceso (Automatización / Instrumentación) y cargo (ATD, ATV, Asesor comercial, Líder)
     equipo: ['asesor', 'proceso', 'cargo'],
+    // Meta mensual de la empresa por cartera (C1, C2, ... S2, PDV, CAP)
+    metasCartera: ['cartera', 'meta'],
     // Negocios de HubSpot: etapa actual y etapas por las que pasó (letras, ver hubspot.js)
     // fseg/fped/ffac/fper: fecha en que entró a Seguimiento, Pedido, Facturación y Cierre perdido
     negocios: ['id', 'creado', 'anio', 'mes', 'etapa', 'paso', 'valor', 'propietario', 'copropietario', 'nombre', 'fseg', 'fped', 'ffac', 'fper'],
@@ -62,6 +64,10 @@
     ['Steven Tigrero', 'Instrumentación', 'ATD'], ['Cristina Tigrero', 'Instrumentación', 'ATV'], ['Andrea Sanchez', 'Instrumentación', 'Asesor comercial'],
     ['Ma. Danila Pinargote', '', 'Líder'],
   ].map(([asesor, proceso, cargo]) => ({ asesor, proceso, cargo }));
+  // Metas mensuales por cartera por defecto, mientras el administrador no las edite en Actualizar datos
+  const METAS_CARTERA_BASE = [['C1', 65000], ['C2', 25000], ['C3', 7500], ['C5', 11000], ['C7', 11000], ['C8', 10500],
+    ['S2', 20500], ['S3', 20500], ['PDV', 6500], ['CAP', 17500]].map(([cartera, meta]) => ({ cartera, meta }));
+  const metasCarteraDe = (d) => ((d?.metasCartera || []).length ? d.metasCartera : METAS_CARTERA_BASE).filter((x) => x.cartera && Number(x.meta) > 0);
   const equipoDe = (d) => ((d?.equipo || []).length ? d.equipo : EQUIPO_BASE).filter((x) => x.asesor && x.cargo);
   // Nombres (normalizados) cuyos datos puede ver un asesor: los suyos; el asesor comercial también los de su
   // proceso y el líder los de todo el equipo comercial
@@ -437,6 +443,8 @@
     esAdmin: () => sesion?.rol === 'admin',
     esAsesor: () => sesion?.rol === 'asesor',
     equipoBase: () => EQUIPO_BASE.map((x) => ({ ...x })),
+    metasCarteraBase: () => METAS_CARTERA_BASE.map((x) => ({ ...x })),
+    metasCarteraDe,
     equipoDe,
     // Cargo del usuario en el equipo comercial ('' si no tiene)
     cargo: () => (sesion?.asesor ? equipoDe(datos).find((x) => normNombre(x.asesor) === normNombre(sesion.asesor))?.cargo || '' : ''),
