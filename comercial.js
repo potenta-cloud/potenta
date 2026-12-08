@@ -12,6 +12,14 @@
   const MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
   const MESES_L = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
   const PROCS = ['Instrumentación', 'Automatización', 'Líder comercial'];
+  // Equipo comercial por proceso: asesores, subjefe (responde por la suma de sus asesores) y líder (responde por los dos procesos)
+  const EQUIPO = {
+    procesos: [
+      { nombre: 'Automatización', asesores: ['Andre Fonseca', 'Ricardo Carranza'], subjefe: 'Ivette Osorio' },
+      { nombre: 'Instrumentación', asesores: ['Cristina Tigrero', 'Steven Tigrero'], subjefe: 'Andrea Sanchez' },
+    ],
+    lider: 'Ma. Danila Pinargote',
+  };
   const GRUPOS = [['Costa', 'Costa'], ['Sierra', 'Sierra'], ['Sin asignar', 'Sin región']];
   // Lista de asesores separada por grupo: Costa, Sierra y los que aún no tienen región
   const opcionesPorGrupo = (nombres, regionDe, sel) => GRUPOS.map(([g, label]) => {
@@ -123,15 +131,25 @@
     asesores.sort(f.orden === 'pct' ? (a, b) => (b.p ?? -1) - (a.p ?? -1) : f.orden === 'nombre' ? (a, b) => a.asesor.localeCompare(b.asesor, 'es') : (a, b) => b.fa - a.fa);
     const maxAs = Math.max(1, ...asesores.map((a) => Math.max(a.fa, a.me)));
 
-    // Costa por proceso (sin filtro de región / proceso / asesor)
-    const eq = new Set(data.procesos.map((r) => r.asesor));
-    const costa = data.facturas.filter((r) => eq.has(r.asesor) && r.anio === f.anio && ms.includes(r.mes) && (f.empresa === 'Ambas' || r.empresa === f.empresa));
-    const procAs = data.procesos.map((r) => {
-      const fa = sum(costa.filter((x) => x.asesor === r.asesor), (x) => x.valor);
-      const me = sum(data.metas.filter((x) => x.asesor === r.asesor && (f.empresa === 'Ambas' || x.empresa === f.empresa)), (x) => x.meta) * nM;
-      return { ...r, fa, me, p: me > 0 ? (fa / me) * 100 : null };
-    });
-    const porProc = PROCS.map((pr) => { const a = procAs.filter((r) => r.proceso === pr); const fa = sum(a, (r) => r.fa), me = sum(a, (r) => r.me); return { pr, fa, me, p: me > 0 ? (fa / me) * 100 : null, a }; });
+    // Por proceso (equipo): sin filtro de región / proceso / asesor; sí respeta meses y empresa
+    const nnom = (x) => String(x ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+    const nombresData = [...new Set([...data.facturas, ...data.metas].map((r) => r.asesor).filter(Boolean))];
+    // Busca el nombre tal como viene en SAP: igual, o que contenga las palabras del nombre (p. ej. "Ma. Danila Pinargote")
+    const enData = (n) => { const k = nnom(n), ws = k.split(' ').filter((w) => w.length > 2 && !w.endsWith('.'));
+      return nombresData.find((x) => nnom(x) === k) || nombresData.find((x) => ws.every((w) => nnom(x).split(' ').includes(w))) || n; };
+    const empOk = (r) => f.empresa === 'Ambas' || r.empresa === f.empresa;
+    const facEq = data.facturas.filter((r) => r.anio === f.anio && ms.includes(r.mes) && empOk(r));
+    const antEq = hayAnt ? data.facturas.filter((r) => delAnt(r) && empOk(r)) : [];
+    const deAsesor = (n) => {
+      const a = enData(n), rs = facEq.filter((r) => r.asesor === a);
+      const fa = sum(rs, (r) => r.valor), me = sum(data.metas.filter((x) => x.asesor === a && empOk(x)), (x) => x.meta) * nM;
+      const py = proy(rs), an = sum(antEq.filter((r) => r.asesor === a), (r) => r.valor);
+      return { nombre: a, fa, me, py, an, p: me > 0 ? (fa / me) * 100 : null, pp: me > 0 ? (py / me) * 100 : null };
+    };
+    const juntar = (nombre, rows) => { const fa = sum(rows, (r) => r.fa), me = sum(rows, (r) => r.me), py = sum(rows, (r) => r.py), an = sum(rows, (r) => r.an);
+      return { nombre, fa, me, py, an, p: me > 0 ? (fa / me) * 100 : null, pp: me > 0 ? (py / me) * 100 : null }; };
+    const equipo = EQUIPO.procesos.map((pr) => { const as = pr.asesores.map(deAsesor); return { ...pr, as, sub: juntar(enData(pr.subjefe), as) }; });
+    const lider = juntar(enData(EQUIPO.lider), equipo.map((e) => e.sub));
 
     // Cotizaciones
     const cot = data.cotizaciones.filter((r) => r.anio === f.anio && ms.includes(r.mes) && pasa(r));
@@ -249,6 +267,22 @@
       <div class="grid-2">${grupoCard('Por empresa', porEmpresa)}${grupoCard('Por región', porRegion)}</div>
 
       <div class="card" style="margin-bottom:16px">
+        <h2>Por proceso</h2>
+        <p class="muted" style="margin-top:0;font-size:.85rem">Cada asesor frente a su propia meta. El <b>subjefe</b> responde por la suma de sus asesores: su porcentaje es lo que facturaron juntos frente a la suma de sus metas. La <b>líder comercial</b> responde por la suma de los dos procesos. Respeta los meses y la empresa elegidos; no depende de los filtros de región, proceso ni asesor.</p>
+        <div style="overflow-x:auto"><table class="mini proc-tabla">
+          <thead><tr><th class="nosort"></th><th class="nosort num">Facturado</th><th class="nosort num">Meta</th><th class="nosort num">Cumpl.</th>${enCurso ? '<th class="nosort num">Proyección</th>' : ''}${hayAnt ? `<th class="nosort num">vs. ${f.anio - 1}</th>` : ''}<th class="nosort">Estado</th></tr></thead>
+          <tbody>${(() => {
+            const fila = (r, etiqueta, cls) => { const [t, c] = estado(enCurso ? r.pp : r.p);
+              return `<tr class="${cls}"><td>${etiqueta}</td><td class="num">${money(r.fa)}</td><td class="num muted">${r.me ? money(r.me) : '—'}</td><td class="num">${pct(r.p)}</td>${enCurso ? `<td class="num">${money(r.py)}${r.me ? ` <span class="muted">· ${pct(r.pp)}</span>` : ''}</td>` : ''}${hayAnt ? `<td class="num" title="${f.anio - 1}: ${money(r.an)}">${varTxt(r.fa, r.an)}</td>` : ''}<td>${r.me ? `<span class="badge ${c}">${t}</span>` : ''}</td></tr>`; };
+            return equipo.map((e) => `<tr class="proc-titulo"><td colspan="7"><b>${esc(e.nombre)}</b></td></tr>`
+              + e.as.map((a) => fila(a, `<span style="padding-left:14px">${esc(a.nombre)}</span>`, '')).join('')
+              + fila(e.sub, `<b>${esc(e.sub.nombre)}</b> <span class="muted">· Subjefe ${esc(e.nombre)}</span>`, 'grupo-row')).join('')
+              + fila(lider, `<b>${esc(lider.nombre)}</b> <span class="muted">· Líder comercial</span>`, 'grupo-row proc-lider');
+          })()}</tbody>
+        </table></div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
         <h2>Ventas por cartera</h2>
         <p class="muted" style="margin-top:0;font-size:.85rem">Global: C1, C2 y C3 · Foránea: C5, C7 y C8 · Otras: el resto. La meta por tipo es la que se carga en las metas mensuales.</p>
         <div class="kpis" style="margin-bottom:12px">${porTipo.map((t) => { const [, c] = estado(t.p); return `<div class="kpi tile"><div class="label">Cartera ${esc(t.g)}</div><div class="value" style="font-size:1.25rem">${money(t.fa)}</div><div class="sub">${t.me ? `<span class="badge ${c}">${pct(t.p)}</span> de ${money(t.me)}` : `${pct(facturado ? (t.fa / facturado) * 100 : null)} del total · sin meta`}</div></div>`; }).join('')}</div>
@@ -279,15 +313,6 @@
           <thead><tr><th class="nosort">Asesor</th><th class="nosort">Región</th><th class="nosort" style="min-width:160px"></th><th class="nosort num">Facturado</th><th class="nosort num">Meta</th><th class="nosort num">Cumpl.</th>${enCurso ? '<th class="nosort num">Proyección</th><th class="nosort num">Falta por día</th>' : ''}${hayAnt ? `<th class="nosort num">vs. ${f.anio - 1}</th>` : ''}<th class="nosort">Estado</th></tr></thead>
           <tbody>${bloques.map((b) => { const [tb, cb] = estado(b.pp); return `<tr class="grupo-row"><td colspan="3"><b>${esc(b.label)}</b> <span class="muted">· ${b.xs.length} ${b.xs.length === 1 ? 'asesor' : 'asesores'}</span></td><td class="num">${money(b.fa)}</td><td class="num muted">${b.me ? money(b.me) : '—'}</td><td class="num">${pct(b.p)}</td>${extra(b)}<td>${b.me ? `<span class="badge ${cb}">${tb}</span>` : ''}</td></tr>`
             + b.xs.map((a) => { const [t, c] = estado(a.pp); return `<tr><td><b>${esc(a.asesor)}</b></td><td class="muted">${esc(b.g === 'Sin asignar' ? 'Sin región' : b.g)}</td><td>${barra(a.fa, a.me, maxAs)}</td><td class="num">${money(a.fa)}</td><td class="num muted">${a.me ? money(a.me) : '—'}</td><td class="num">${pct(a.p)}</td>${extra(a)}<td><span class="badge ${c}">${t}</span></td></tr>`; }).join(''); }).join('') || '<tr><td colspan="10" class="empty">Sin datos con estos filtros.</td></tr>'}</tbody>
-        </table></div>
-      </div>
-
-      <div class="card" style="margin-bottom:16px">
-        <h2>Región Costa por proceso</h2>
-        <div class="kpis" style="margin-bottom:12px">${porProc.map((p) => `<div class="kpi tile"><div class="label">${esc(p.pr)}</div><div class="value" style="font-size:1.25rem">${money(p.fa)}</div><div class="sub">${p.me ? `${pct(p.p)} de ${money(p.me)}` : 'Sin meta'}</div></div>`).join('')}</div>
-        <div class="table-wrap flat"><table>
-          <thead><tr><th class="nosort">Asesor</th><th class="nosort">Proceso</th><th class="nosort num">Facturado</th><th class="nosort num">Meta</th><th class="nosort num">Cumpl.</th><th class="nosort">Estado</th></tr></thead>
-          <tbody>${porProc.flatMap((p) => p.a.sort((x, y) => y.fa - x.fa)).map((a) => { const [t, c] = estado(a.p); return `<tr><td><b>${esc(a.asesor)}</b>${a.rol !== 'Asesor' ? ` <span class="muted">(${esc(a.rol)})</span>` : ''}</td><td>${esc(a.proceso)}</td><td class="num">${money(a.fa)}</td><td class="num muted">${a.me ? money(a.me) : '—'}</td><td class="num">${pct(a.p)}</td><td><span class="badge ${c}">${t}</span></td></tr>`; }).join('')}</tbody>
         </table></div>
       </div>
 
