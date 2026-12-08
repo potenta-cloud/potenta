@@ -112,12 +112,15 @@
     },
   };
 
+  const PROCESOS = ['Automatización', 'Instrumentación'];
+  const CARGOS = [['ATD', 'ATD'], ['ATV', 'ATV'], ['Asesor comercial', 'Asesor comercial'], ['Líder', 'Líder comercial']];
+
   // ---------- Estado ----------
   const st = {
     clave: '', actual: null, // datos descifrados vigentes
     libros: [],              // { nombre, wb }
     sel: {},                 // por conjunto: { hoja: 'archivo::hoja', map: {campo: idx} }
-    metas: [], procesos: [],
+    metas: [], procesos: [], equipo: [],
     resultado: null,         // datos nuevos procesados
     msg: '',
   };
@@ -269,10 +272,18 @@
     // Metas
     const metas = st.metas.filter((m) => m.asesor && Number(m.meta) > 0).map((m) => ({ asesor: m.asesor.trim(), region: m.region || region(m.asesor.trim()), tipo: m.tipo, empresa: m.empresa, meta: Number(m.meta) }));
 
+    // Equipo comercial
+    const equipo = st.equipo.filter((x) => x.asesor.trim() && x.cargo).map((x) => ({ asesor: x.asesor.trim(), proceso: x.cargo === 'Líder' ? '' : x.proceso, cargo: x.cargo }));
+    const vistos = new Set();
+    equipo.forEach((x) => { const k = x.asesor.toLowerCase(); if (vistos.has(k)) errores.push(`Equipo comercial: ${x.asesor} está más de una vez.`); vistos.add(k); });
+    PROCESOS.forEach((pr) => { if (equipo.some((x) => x.proceso === pr) && !equipo.some((x) => x.proceso === pr && x.cargo === 'Asesor comercial')) avisos.push(`Equipo comercial: ${pr} no tiene asesor comercial.`); });
+    const enSAP = new Set([...(st.actual?.facturas || []), ...st.metas].map((r) => String(r.asesor || '').trim().toLowerCase()));
+    equipo.forEach((x) => { if (!enSAP.has(x.asesor.toLowerCase())) avisos.push(`Equipo comercial: "${x.asesor}" no aparece en las facturas ni en las metas; revisa que el nombre esté igual que en SAP.`); });
+
     const actual = st.actual || { facturas: [], productos: [], cotizaciones: [], metas: [], procesos: [] };
     st.resultado = errores.length ? null : {
       facturas: facturas || actual.facturas, productos: productos || actual.productos, cotizaciones: cotizaciones || actual.cotizaciones,
-      metas, procesos: st.procesos, nuevos: { facturas: !!facturas, productos: !!productos, cotizaciones: !!cotizaciones },
+      metas, procesos: st.procesos, equipo, nuevos: { facturas: !!facturas, productos: !!productos, cotizaciones: !!cotizaciones },
     };
     return { avisos, errores };
   }
@@ -287,6 +298,7 @@
       st.actual = A().datos();
       st.metas = st.actual.metas.map((m) => ({ ...m }));
       st.procesos = st.actual.procesos;
+      st.equipo = A().equipoDe(st.actual).map((x) => ({ ...x }));
     }
     const todas = hojas();
     const seccion = (clave) => {
@@ -313,6 +325,13 @@
       <td><select data-m="tipo">${['Global', 'Foránea'].map((r) => `<option ${m.tipo === r ? 'selected' : ''}>${r}</option>`).join('')}</select></td>
       <td><input data-m="meta" type="number" min="0" step="0.01" value="${esc(m.meta)}" style="text-align:right"></td>
       <td><button class="icon" data-delmeta="${i}" title="Quitar">✕</button></td></tr>`).join('');
+    const usuarioDe = new Map(A().cuentas().filter((c) => c.rol === 'asesor' && c.asesor).map((c) => [c.asesor.trim().toLowerCase(), c.usuario]));
+    const filasEq = st.equipo.map((x, i) => { const u = usuarioDe.get(x.asesor.trim().toLowerCase()); return `<tr data-e="${i}">
+      <td><input data-eq="asesor" value="${esc(x.asesor)}" list="imp-asesores" placeholder="Nombre como en SAP"></td>
+      <td><select data-eq="cargo">${CARGOS.map(([v, l]) => `<option value="${v}" ${x.cargo === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></td>
+      <td><select data-eq="proceso" ${x.cargo === 'Líder' ? 'disabled' : ''}>${x.cargo === 'Líder' ? '<option>Todos</option>' : PROCESOS.map((r) => `<option ${x.proceso === r ? 'selected' : ''}>${r}</option>`).join('')}</select></td>
+      <td>${u ? `<span class="badge ok">${esc(u)}</span>` : '<span class="muted" style="font-size:.85rem">Sin usuario</span>'}</td>
+      <td><button class="icon" data-deleq="${i}" title="Quitar">✕</button></td></tr>`; }).join('');
     const totalMeta = st.metas.reduce((s, m) => s + (Number(m.meta) || 0), 0);
     const token = A().token();
 
@@ -337,7 +356,16 @@
         <button class="small" id="imp-addmeta" style="margin-top:8px">+ Agregar meta</button>
       </section>
       <section class="card imp-sec">
-        <h2>${st.libros.length ? '4' : '3'}. Revisar y publicar</h2>
+        <h2>${st.libros.length ? '4' : '3'}. Equipo comercial</h2>
+        <p class="muted" style="margin-top:0">Ubica a cada asesor en su proceso y cargo. Esto decide qué ve cada usuario con rol <b>Asesor</b>:
+          <b>ATD</b> y <b>ATV</b> ven solo sus propias ventas y su aporte; el <b>asesor comercial</b> ve a los ATD y ATV de su proceso; el <b>líder</b> ve todo el equipo.
+          El usuario se vincula al asesor en Usuarios. Se guarda al publicar.</p>
+        <div class="table-wrap flat"><table class="equipo-tbl"><thead><tr><th class="nosort">Asesor</th><th class="nosort">Cargo</th><th class="nosort">Proceso</th><th class="nosort">Usuario</th><th class="nosort"></th></tr></thead>
+          <tbody>${filasEq}</tbody></table></div>
+        <div class="toolbar" style="margin-top:8px"><button class="small" id="imp-addeq">+ Agregar al equipo</button> <button class="small ghost" id="imp-baseeq">Restablecer equipo inicial</button></div>
+      </section>
+      <section class="card imp-sec">
+        <h2>${st.libros.length ? '5' : '4'}. Revisar y publicar</h2>
         <div id="imp-prev"></div>
         <div class="form-grid" style="margin-top:12px">
           <div class="full"><label for="imp-token">Token de GitHub <span class="muted">(se guarda solo en este navegador)</span></label>
@@ -377,6 +405,7 @@
         ${fila('Productos', r.productos, r.nuevos.productos, r.productos.reduce((s, x) => s + x.valor, 0))}
         ${fila('Cotizaciones', r.cotizaciones, r.nuevos.cotizaciones, r.cotizaciones.reduce((s, x) => s + x.valor, 0))}
         <tr><td><b>Metas</b></td><td><span class="badge info">Editadas aquí</span></td><td class="num">${int(r.metas.length)}</td><td class="num">${money(r.metas.reduce((s, x) => s + x.meta, 0))}/mes</td><td>—</td></tr>
+        <tr><td><b>Equipo comercial</b></td><td><span class="badge info">Editado aquí</span></td><td class="num">${int(r.equipo.length)}</td><td class="num">—</td><td>—</td></tr>
       </tbody></table></div>` : ''}
       ${avisos.map((a) => `<p class="muted" style="margin:6px 0 0;font-size:.9rem">⚠ ${esc(a)}</p>`).join('')}`;
     const btn = $('#imp-publicar', root);
@@ -432,6 +461,16 @@
       $$('[data-m]', tr).forEach((el) => el.oninput = el.onchange = () => { m[el.dataset.m] = el.dataset.m === 'meta' ? Number(el.value) : el.value; actualizarPrevia(root); });
     });
     $$('[data-delmeta]', root).forEach((b) => b.onclick = () => { st.metas.splice(Number(b.dataset.delmeta), 1); rerender(); });
+    $$('.equipo-tbl tbody tr', root).forEach((tr) => {
+      const x = st.equipo[Number(tr.dataset.e)];
+      $$('[data-eq]', tr).forEach((el) => {
+        el.oninput = () => { x[el.dataset.eq] = el.value; actualizarPrevia(root); };
+        el.onchange = () => { x[el.dataset.eq] = el.value; if (el.dataset.eq === 'cargo') { if (x.cargo !== 'Líder' && !x.proceso) x.proceso = PROCESOS[0]; rerender(); } else actualizarPrevia(root); };
+      });
+    });
+    $$('[data-deleq]', root).forEach((b) => b.onclick = () => { st.equipo.splice(Number(b.dataset.deleq), 1); rerender(); });
+    $('#imp-addeq', root).onclick = () => { st.equipo.push({ asesor: '', proceso: PROCESOS[0], cargo: 'ATD' }); rerender(); };
+    $('#imp-baseeq', root).onclick = () => { st.equipo = A().equipoBase(); rerender(); };
     $('#imp-addmeta', root).onclick = () => { st.metas.push({ asesor: '', region: 'Costa', empresa: 'ST', tipo: 'Global', meta: 0 }); rerender(); };
 
     const mensaje = (t) => { st.msg = t; const p = $('#imp-msg', root); p.textContent = t; p.hidden = !t; p.className = t.startsWith('✔') ? 'ok-msg' : 'form-error'; };
@@ -444,7 +483,7 @@
         const r = st.resultado;
         if (!r) throw new Error('Corrige los errores marcados antes de continuar.');
         const resumen = `${int(r.facturas.length)} facturas, ${int(r.cotizaciones.length)} cotizaciones, ${int(r.productos.length)} líneas`;
-        await A().publicar({ datos: { facturas: r.facturas, productos: r.productos, cotizaciones: r.cotizaciones, metas: r.metas, procesos: r.procesos } },
+        await A().publicar({ datos: { facturas: r.facturas, productos: r.productos, cotizaciones: r.cotizaciones, metas: r.metas, procesos: r.procesos, equipo: r.equipo } },
           `Actualiza datos comerciales desde Excel (${resumen})`, token);
         st.actual = A().datos();
         mensaje(`✔ Publicado (${resumen}). El equipo lo verá en el enlace en 1 a 10 minutos, cuando GitHub termine de actualizar la página.`);

@@ -36,6 +36,8 @@
     procesos: ['asesor', 'proceso', 'rol', 'region'],
     // Grupo (Costa / Sierra) que el administrador asignó a cada asesor: manda sobre el que traen los datos
     grupos: ['asesor', 'region'],
+    // Equipo comercial: proceso (Automatización / Instrumentación) y cargo (ATD, ATV, Asesor comercial, Líder)
+    equipo: ['asesor', 'proceso', 'cargo'],
     // Negocios de HubSpot: etapa actual y etapas por las que pasó (letras, ver hubspot.js)
     // fseg/fped/ffac/fper: fecha en que entró a Seguimiento, Pedido, Facturación y Cierre perdido
     negocios: ['id', 'creado', 'anio', 'mes', 'etapa', 'paso', 'valor', 'propietario', 'copropietario', 'nombre', 'fseg', 'fped', 'ffac', 'fper'],
@@ -53,6 +55,22 @@
     const g = new Map((d.grupos || []).filter((x) => x.asesor && (x.region === 'Costa' || x.region === 'Sierra')).map((x) => [normNombre(x.asesor), x.region]));
     if (g.size) for (const n of ['facturas', 'cotizaciones', 'productos', 'metas', 'procesos']) for (const r of d[n] || []) { const v = g.get(normNombre(r.asesor)); if (v) r.region = v; }
     return d;
+  }
+  // Equipo comercial por defecto, mientras el administrador no lo edite en Actualizar datos
+  const EQUIPO_BASE = [
+    ['Ricardo Carranza', 'Automatización', 'ATD'], ['Andre Fonseca', 'Automatización', 'ATV'], ['Ivette Osorio', 'Automatización', 'Asesor comercial'],
+    ['Steven Tigrero', 'Instrumentación', 'ATD'], ['Cristina Tigrero', 'Instrumentación', 'ATV'], ['Andrea Sanchez', 'Instrumentación', 'Asesor comercial'],
+    ['Ma. Danila Pinargote', '', 'Líder'],
+  ].map(([asesor, proceso, cargo]) => ({ asesor, proceso, cargo }));
+  const equipoDe = (d) => ((d?.equipo || []).length ? d.equipo : EQUIPO_BASE).filter((x) => x.asesor && x.cargo);
+  // Nombres (normalizados) cuyos datos puede ver un asesor: los suyos; el asesor comercial también los de su
+  // proceso y el líder los de todo el equipo comercial
+  function alcance(d, asesor) {
+    const eq = equipoDe(d), yo = eq.find((x) => normNombre(x.asesor) === normNombre(asesor));
+    const ver = new Set([normNombre(asesor)]);
+    if (yo?.cargo === 'Líder') eq.forEach((x) => ver.add(normNombre(x.asesor)));
+    else if (yo?.cargo === 'Asesor comercial') eq.filter((x) => x.proceso === yo.proceso).forEach((x) => ver.add(normNombre(x.asesor)));
+    return ver;
   }
   async function idUsuario(u) {
     const h = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(`potenta|${normUsuario(u)}`)));
@@ -267,12 +285,13 @@
     for (const [pid, { usuario, llave }] of Object.entries(pors)) {
       const c = cs.find((x) => normUsuario(x.usuario) === normUsuario(usuario));
       if (!c) continue;
-      // Sus filas: las de su asesor de SAP (los negocios de HubSpot no van: esa pestaña es solo para administradores)
-      const suyo = (r) => r.asesor === c.asesor;
+      // Sus filas: las de su asesor de SAP y, si es asesor comercial o líder, las de su equipo (alcance).
+      // Los negocios de HubSpot no van: esa pestaña es solo para administradores
+      const ver = alcance(d, c.asesor), suyo = (r) => ver.has(normNombre(r.asesor));
       cajas[pid] = await cifrarJSON({
         generado, corte, cuentas: [c], tareasToken: tt,
         tareas: ts.filter((t) => normUsuario(t.responsable) === normUsuario(usuario)),
-        ...Object.fromEntries(Object.entries(COLS).map(([n, cols]) => [n, columnar((d[n] || []).filter(suyo), cols)])),
+        ...Object.fromEntries(Object.entries(COLS).map(([n, cols]) => [n, columnar(n === 'equipo' ? equipoDe(d) : (d[n] || []).filter(suyo), cols)])),
       }, fromB64(llave));
     }
     const nuevo = { v: 2, cifrado: 'AES-256-GCM', kdf: 'PBKDF2-SHA256', usuarios, ...general, porciones: cajas };
@@ -417,6 +436,11 @@
     sesion: () => sesion,
     esAdmin: () => sesion?.rol === 'admin',
     esAsesor: () => sesion?.rol === 'asesor',
+    equipoBase: () => EQUIPO_BASE.map((x) => ({ ...x })),
+    equipoDe,
+    // Cargo del usuario en el equipo comercial ('' si no tiene)
+    cargo: () => (sesion?.asesor ? equipoDe(datos).find((x) => normNombre(x.asesor) === normNombre(sesion.asesor))?.cargo || '' : ''),
+    mismoNombre: (a, b) => normNombre(a) === normNombre(b),
     datos: () => datos,
     cuentas: () => cuentas.map((c) => ({ ...c })),
     tareas: () => tareas.map((t) => sinInterno(t)),
