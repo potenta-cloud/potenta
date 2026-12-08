@@ -231,6 +231,13 @@ dialog form { padding: 20px; max-height: 85vh; overflow-y: auto; }
 .card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
 .card-head h2 { margin: 0; }
 .kpi.tile { background: var(--surface-2); border-radius: 10px; padding: 12px; }
+.cart-grupo { margin-bottom: 14px; }
+.cart-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; margin-bottom: 8px; }
+.cart-head .cart-tot { margin-left: auto; font-weight: 600; }
+.cart-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.kpi.tile.vacio { opacity: .55; }
+.cart-cruce { border-top: 1px solid var(--border); padding-top: 12px; margin-top: 4px; }
+.cart-cruce h3 { margin: 0 0 4px; font-size: 1rem; }
 .table-wrap.flat { box-shadow: none; }
 .table-wrap.scroll { max-height: 420px; overflow-y: auto; }
 .table-wrap.scroll thead th { position: sticky; top: 0; z-index: 2; box-shadow: inset 0 -1px 0 var(--border); }
@@ -337,6 +344,7 @@ body.sin-sesion #app { flex: 1; display: flex; align-items: center; justify-cont
   .card { box-shadow: none !important; padding: 10px 12px; border-radius: 6px; }
   .card[style*="margin-bottom"] { margin-bottom: 10px !important; }
   .kpis { grid-template-columns: repeat(4, 1fr) !important; gap: 8px; margin-bottom: 10px; }
+  .cart-grupo, .cart-cruce { break-inside: avoid; }
   .grid-2 { grid-template-columns: 1fr 1fr !important; gap: 8px; margin-bottom: 10px; }
   .card.kpi, .kpi.tile, .grid-2 > .card:has(table.mini), .card:has(> .bars), .lead { break-inside: avoid; }
   .card h2, .card-head { break-after: avoid; }

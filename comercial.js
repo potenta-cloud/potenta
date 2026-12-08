@@ -16,6 +16,8 @@
   // suma de su proceso y el líder por la de todos los procesos
   const ORDEN_PROC = ['Automatización', 'Instrumentación'];
   const GRUPOS = [['Costa', 'Costa'], ['Sierra', 'Sierra'], ['Sin asignar', 'Sin región']];
+  const GRUPOS_CARTERA = [['Global', ['C1', 'C2', 'C3']], ['Foránea', ['C5', 'C7', 'C8']], ['Sierra', ['S2', 'S3', 'PDV', 'CAP']], ['Otras', []]];
+  const grupoCartera = (c) => (GRUPOS_CARTERA.find(([, cods]) => cods.includes(c)) || ['Otras'])[0];
   // Lista de asesores separada por grupo: Costa, Sierra y los que aún no tienen región
   const opcionesPorGrupo = (nombres, regionDe, sel) => GRUPOS.map(([g, label]) => {
     const xs = nombres.filter((a) => (regionDe(a) || 'Sin asignar') === g);
@@ -109,15 +111,30 @@
     const porEmpresa = grupo('empresa', ['ST', 'IP'].filter((e) => f.empresa === 'Ambas' || f.empresa === e));
     const porRegion = grupo('region', ['Costa', 'Sierra', 'Sin asignar'].filter((g) => f.region === 'Todas' || f.region === g));
 
-    // Por cartera: tipo (Global / Foránea / Otras, con su meta) y detalle de cada cartera
-    const porTipo = grupo('tipo', ['Global', 'Foránea', 'Otras']).filter((r) => r.fa || r.me);
+    // Por cartera, en cuadros agrupados: Global (C1-C3), Foránea (C5, C7, C8), Sierra (S2, S3, PDV, CAP) y Otras
     const cam = new Map();
     periodo.forEach((r) => {
-      if (!cam.has(r.cartera)) cam.set(r.cartera, { c: r.cartera, tipo: r.tipo, fa: 0, n: 0, cli: new Set() });
-      const o = cam.get(r.cartera); o.fa += r.valor; o.n++; o.cli.add(r.cliente);
+      const k = String(r.cartera ?? '').trim().toUpperCase() || 'Sin cartera';
+      if (!cam.has(k)) cam.set(k, { c: k, g: grupoCartera(k), fa: 0, n: 0, cli: new Set() });
+      const o = cam.get(k); o.fa += r.valor; o.n++; o.cli.add(r.cliente);
     });
-    const carteras = [...cam.values()].sort((a, b) => b.fa - a.fa);
-    const maxCa = Math.max(1, ...carteras.map((c) => c.fa));
+    const metaTipo = (g) => sum(metas.filter((x) => x.tipo === g), (x) => x.meta);
+    const gruposCartera = GRUPOS_CARTERA.map(([g, cods]) => {
+      const xs = [...cam.values()].filter((c) => c.g === g)
+        .sort((a, b) => (cods.indexOf(a.c) + 1 || 99) - (cods.indexOf(b.c) + 1 || 99) || b.fa - a.fa);
+      const fa = sum(xs, (c) => c.fa), me = g === 'Global' || g === 'Foránea' ? metaTipo(g) : 0;
+      return { g, cods, xs, fa, me, p: me > 0 ? (fa / me) * 100 : null };
+    }).filter((x) => x.fa || x.me || x.g !== 'Otras');
+    // Carteras de Sierra facturadas por asesores de Costa: aparte, para validarlas como Costa
+    const cruceSierra = (() => {
+      const m = new Map();
+      periodo.filter((r) => grupoCartera(String(r.cartera ?? '').trim().toUpperCase()) === 'Sierra' && r.region === 'Costa').forEach((r) => {
+        const k = `${r.asesor}|${String(r.cartera).trim().toUpperCase()}`;
+        if (!m.has(k)) m.set(k, { asesor: r.asesor, c: String(r.cartera).trim().toUpperCase(), fa: 0, n: 0 });
+        const o = m.get(k); o.fa += r.valor; o.n++;
+      });
+      return [...m.values()].sort((a, b) => b.fa - a.fa);
+    })();
 
     // Por asesor
     const am = new Map();
@@ -322,12 +339,19 @@
 
       <div class="card" style="margin-bottom:16px">
         <h2>Ventas por cartera</h2>
-        <p class="muted" style="margin-top:0;font-size:.85rem">Global: C1, C2 y C3 · Foránea: C5, C7 y C8 · Otras: el resto. La meta por tipo es la que se carga en las metas mensuales.</p>
-        <div class="kpis" style="margin-bottom:12px">${porTipo.map((t) => { const [, c] = estado(t.p); return `<div class="kpi tile"><div class="label">Cartera ${esc(t.g)}</div><div class="value" style="font-size:1.25rem">${money(t.fa)}</div><div class="sub">${t.me ? `<span class="badge ${c}">${pct(t.p)}</span> de ${money(t.me)}` : `${pct(facturado ? (t.fa / facturado) * 100 : null)} del total · sin meta`}</div></div>`; }).join('')}</div>
-        <div class="table-wrap flat"><table>
-          <thead><tr><th class="nosort">Cartera</th><th class="nosort">Tipo</th><th class="nosort" style="min-width:140px"></th><th class="nosort num">Facturado</th><th class="nosort num">Part.</th><th class="nosort num">Facturas</th><th class="nosort num">Clientes</th></tr></thead>
-          <tbody>${carteras.map((c) => `<tr><td><b>${esc(c.c)}</b></td><td class="muted">${esc(c.tipo)}</td><td><div class="pbar"><span class="pf" style="width:${(c.fa / maxCa) * 100}%"></span></div></td><td class="num">${money(c.fa)}</td><td class="num muted">${pct(facturado ? (c.fa / facturado) * 100 : null)}</td><td class="num">${int(c.n)}</td><td class="num">${int(c.cli.size)}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">Sin facturas con estos filtros.</td></tr>'}</tbody>
-        </table></div>
+        <p class="muted" style="margin-top:0;font-size:.85rem">Global: C1, C2 y C3 · Foránea: C5, C7 y C8 · Sierra: S2, S3, PDV y CAP · Otras: el resto. La meta de Global y Foránea es la que se carga en las metas mensuales.</p>
+        ${gruposCartera.map((x) => { const [, c] = estado(x.p); return `<div class="cart-grupo">
+          <div class="cart-head"><b>${esc(x.g)}</b> <span class="muted">${x.cods.length ? esc(x.cods.join(' · ')) : 'otras carteras'}</span>
+            <span class="cart-tot">${money(x.fa)}${x.me ? ` <span class="badge ${c}">${pct(x.p)}</span> <span class="muted">de ${money(x.me)}</span>` : ` <span class="muted">· ${pct(facturado ? (x.fa / facturado) * 100 : null)} del total</span>`}</span></div>
+          <div class="cart-grid">${x.xs.map((k) => `<div class="kpi tile"><div class="label">Cartera ${esc(k.c)}</div><div class="value" style="font-size:1.15rem">${money(k.fa)}</div><div class="sub">${pct(facturado ? (k.fa / facturado) * 100 : null)} · ${int(k.n)} fact. · ${int(k.cli.size)} cli.</div></div>`).join('')
+            || x.cods.map((k) => `<div class="kpi tile vacio"><div class="label">Cartera ${esc(k)}</div><div class="value" style="font-size:1.15rem">$0</div><div class="sub">Sin facturas</div></div>`).join('')}</div>
+        </div>`; }).join('')}
+        ${cruceSierra.length ? `<div class="cart-cruce">
+          <h3>Carteras de Sierra facturadas por asesores de Costa · ${money(sum(cruceSierra, (x) => x.fa))}</h3>
+          <p class="muted" style="margin:0 0 8px;font-size:.85rem">Revísalas: si corresponden a Costa, la venta ya suma a su asesor y a la región Costa; aquí solo se separan para validarlas.</p>
+          <div class="table-wrap flat"><table class="mini"><thead><tr><th class="nosort">Asesor (Costa)</th><th class="nosort">Cartera</th><th class="nosort num">Facturado</th><th class="nosort num">Facturas</th></tr></thead>
+            <tbody>${cruceSierra.map((x) => `<tr><td><b>${esc(x.asesor)}</b></td><td>${esc(x.c)}</td><td class="num">${money(x.fa)}</td><td class="num">${int(x.n)}</td></tr>`).join('')}</tbody></table></div>
+        </div>` : ''}
       </div>
 
       <div class="card" style="margin-bottom:16px">
