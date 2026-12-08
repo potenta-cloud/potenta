@@ -22,6 +22,9 @@
   let data = null; // datos descifrados de la sesión (PotentaAuth)
   const f = { anio: null, meses: [], region: 'Todas', empresa: 'Ambas', proceso: 'Todos', asesor: '', orden: 'facturado', marcaVista: 'valor' };
   let ultimos = null;
+  // Resumen ejecutivo minimizado o abierto: se recuerda en este navegador
+  let resumenMin = false;
+  try { resumenMin = localStorage.getItem('potenta-resumen-min') === '1'; } catch {}
 
   // ---------- Filtros ----------
   const procSet = () => (f.proceso === 'Todos' ? null : new Set(data.procesos.filter((r) => r.proceso === f.proceso).map((r) => r.asesor)));
@@ -209,7 +212,13 @@
       <div class="page-head"><h1>${asesor ? `Mis ventas · ${esc(window.PotentaAuth.sesion().asesor)}` : 'Dashboard comercial'}</h1>
         <span class="muted head-actions" style="font-size:.85rem"><span class="no-print">Datos SAP hasta el ${esc(corte)}</span> <button class="small-btn" id="c-pdf" title="Descargar este informe en PDF con los filtros actuales">⬇ Descargar PDF</button> <button class="small-btn" id="c-xls" title="Descargar todas las tablas de esta pantalla en Excel, con los filtros actuales">⬇ Excel</button>${window.PotentaAuth.esAdmin() ? '<a class="small-btn" href="#importar" title="Subir un Excel nuevo de SAP">⬆ Actualizar desde Excel</a>' : ''}</span>
       </div>
-      ${alertas.length ? `<div class="card resumen" style="margin-bottom:16px"><h2>Resumen ejecutivo</h2><ul class="alertas">${alertas.map(([n, t]) => `<li class="${n}">${t}</li>`).join('')}</ul></div>` : ''}
+      ${alertas.length ? `<div class="card resumen ${resumenMin ? 'min' : ''}" style="margin-bottom:16px">
+        <button type="button" class="resumen-head" id="c-resumen" aria-expanded="${!resumenMin}" title="${resumenMin ? 'Mostrar' : 'Ocultar'} el resumen">
+          <h2>Resumen ejecutivo</h2>
+          <span class="resumen-cuenta">${['bad', 'warn', 'ok'].map((n) => { const c = alertas.filter(([x]) => x === n).length; return c ? `<span class="badge ${n}" title="${c} ${n === 'bad' ? 'en rojo' : n === 'warn' ? 'en amarillo' : 'en verde'}">${c}</span>` : ''; }).join('')}</span>
+          <span class="resumen-flecha" aria-hidden="true">${resumenMin ? '▸ Mostrar' : '▾ Ocultar'}</span>
+        </button>
+        <ul class="alertas">${alertas.map(([n, t]) => `<li class="${n}">${t}</li>`).join('')}</ul></div>` : ''}
       <p class="print-filtros"><b>Periodo:</b> ${esc(periodoTxt)} · <b>Región:</b> ${esc(f.region === 'Sin asignar' ? 'Sin región' : f.region)} · <b>Empresa:</b> ${esc(f.empresa === 'Ambas' ? 'ST e IP' : f.empresa)} · <b>Proceso:</b> ${esc(f.proceso)} · <b>Asesor:</b> ${esc(f.asesor || 'Todos')}</p>
 
       <div class="card filtros">
@@ -329,6 +338,8 @@
     $('#c-orden', root).onchange = (e) => { f.orden = e.target.value; rerender(); };
     $('#c-mvista', root).onchange = (e) => { f.marcaVista = e.target.value; rerender(); };
     $('#c-pdf', root).onclick = descargarPDF;
+    const rb = $('#c-resumen', root);
+    if (rb) rb.onclick = () => { resumenMin = !resumenMin; try { localStorage.setItem('potenta-resumen-min', resumenMin ? '1' : ''); } catch {} rerender(); };
     $('#c-xls', root).onclick = () => window.PotentaExcel.desdePantalla(root, `Informe comercial Potenta - ${periodoTxt}`,
       [`Informe comercial · descargado el ${new Date().toLocaleString('es-EC')}`, `Datos SAP hasta el ${corte}`, (root.querySelector('.print-filtros') || {}).textContent || '',
         ...alertas.map(([, t]) => t.replace(/<[^>]+>/g, '').replace(/\s*Ver (pronóstico|la lista)$/, ''))]);
