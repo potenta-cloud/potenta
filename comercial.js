@@ -110,6 +110,15 @@
     });
     const porEmpresa = grupo('empresa', ['ST', 'IP'].filter((e) => f.empresa === 'Ambas' || f.empresa === e));
     const porRegion = grupo('region', ['Costa', 'Sierra', 'Sin asignar'].filter((g) => f.region === 'Todas' || f.region === g));
+    // Meta de cada región por carteras (Actualizar datos → Metas por cartera): Costa = Global + Foránea, Sierra = carteras
+    // de Sierra. Es meta de toda la empresa: solo sin filtros de empresa, proceso ni asesor, y no para asesores
+    const regionPorCartera = !window.PotentaAuth.esAsesor() && f.empresa === 'Ambas' && f.proceso === 'Todos' && !f.asesor;
+    if (regionPorCartera) {
+      const mc = window.PotentaAuth.metasCarteraDe(data);
+      const de = (gs) => sum(mc.filter((x) => gs.includes(grupoCartera(String(x.cartera).trim().toUpperCase()))), (x) => Number(x.meta)) * nM;
+      const MR = { Costa: de(['Global', 'Foránea']), Sierra: de(['Sierra']), 'Sin asignar': 0 };
+      porRegion.forEach((r) => { r.me = MR[r.g] || 0; r.p = r.me > 0 ? (r.fa / r.me) * 100 : null; r.pp = r.me > 0 ? (r.py / r.me) * 100 : null; });
+    }
 
     // Por cartera, en cuadros agrupados: Global (C1-C3), Foránea (C5, C7, C8), Sierra (S2, S3, PDV, CAP) y Otras
     const cam = new Map();
@@ -235,7 +244,7 @@
       + (hayAnt ? `<td class="num" title="${f.anio - 1}: ${money(o.an)}">${varTxt(o.fa, o.an)}</td>` : '');
     const chip = (attr, val, cur, label = val) => `<button class="chip ${cur ? 'on' : ''}" data-${attr}="${esc(val)}">${esc(label)}</button>`;
     const barra = (fa, me, max) => `<div class="pbar" title="Facturado ${money(fa)} · Meta ${money(me)}">${me > 0 ? `<span class="pm" style="width:${(me / max) * 100}%"></span>` : ''}<span class="pf ${me > 0 && fa >= me ? 'ok' : ''}" style="width:${(fa / max) * 100}%"></span></div>`;
-    const grupoCard = (titulo, rows) => `<div class="card"><h2>${titulo}</h2><div style="overflow-x:auto"><table class="mini"><thead><tr><th class="nosort"></th><th class="nosort num">Facturado</th><th class="nosort num">Meta</th><th class="nosort num">Cumpl.</th>${enCurso ? '<th class="nosort num">Proyección</th>' : ''}${hayAnt ? '<th class="nosort num">vs. año ant.</th>' : ''}</tr></thead><tbody>${
+    const grupoCard = (titulo, rows, nota) => `<div class="card"><h2>${titulo}</h2>${nota ? `<p class="muted" style="margin-top:0;font-size:.8rem">${nota}</p>` : ''}<div style="overflow-x:auto"><table class="mini"><thead><tr><th class="nosort"></th><th class="nosort num">Facturado</th><th class="nosort num">Meta</th><th class="nosort num">Cumpl.</th>${enCurso ? '<th class="nosort num">Proyección</th>' : ''}${hayAnt ? '<th class="nosort num">vs. año ant.</th>' : ''}</tr></thead><tbody>${
       rows.map((r) => `<tr><td><b>${esc(r.g === 'Sin asignar' ? 'Sin región' : r.g)}</b></td><td class="num">${money(r.fa)}</td><td class="num muted">${r.me ? money(r.me) : '—'}</td><td class="num">${r.p == null ? '—' : enCurso ? pct(r.p) : `<span class="badge ${estado(r.p)[1]}">${pct(r.p)}</span>`}</td>${enCurso ? `<td class="num">${r.pp == null ? money(r.py) : `<span class="badge ${estado(r.pp)[1]}">${pct(r.pp)}</span>`}</td>` : ''}${hayAnt ? `<td class="num" title="Año anterior: ${money(r.an)}">${varTxt(r.fa, r.an)}</td>` : ''}</tr>`).join('')}</tbody></table></div></div>`;
 
     // Resumen ejecutivo: lo más importante en frases, con los filtros actuales
@@ -312,7 +321,7 @@
         <div class="card kpi"><div class="label">Conversión de cotizaciones</div><div class="value">${pct(ck.conv)}</div><div class="sub">${int(ck.gan)} ganadas de ${int(ck.env)} · ${pct(ck.convV)} en valor</div></div>
       </div>
 
-      <div class="grid-2">${grupoCard('Por empresa', porEmpresa)}${grupoCard('Por región', porRegion)}</div>
+      <div class="grid-2">${grupoCard('Por empresa', porEmpresa)}${grupoCard('Por región', porRegion, regionPorCartera ? 'Meta por carteras: Costa = Global + Foránea · Sierra = S2, S3, PDV y CAP.' : '')}</div>
 
       ${equipo.length || miFila ? `<div class="card" style="margin-bottom:16px">
         <h2>${miFila ? 'Mi aporte' : 'Por proceso'}</h2>
