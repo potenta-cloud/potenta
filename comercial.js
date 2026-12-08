@@ -12,6 +12,12 @@
   const MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
   const MESES_L = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
   const PROCS = ['Instrumentación', 'Automatización', 'Líder comercial'];
+  const GRUPOS = [['Costa', 'Costa'], ['Sierra', 'Sierra'], ['Sin asignar', 'Sin región']];
+  // Lista de asesores separada por grupo: Costa, Sierra y los que aún no tienen región
+  const opcionesPorGrupo = (nombres, regionDe, sel) => GRUPOS.map(([g, label]) => {
+    const xs = nombres.filter((a) => (regionDe(a) || 'Sin asignar') === g);
+    return xs.length ? `<optgroup label="${label} (${xs.length})">${xs.map((a) => `<option ${sel === a ? 'selected' : ''}>${esc(a)}</option>`).join('')}</optgroup>` : '';
+  }).join('');
   const estado = (v) => (v == null ? ['Sin meta', ''] : v >= 100 ? ['Cumple', 'ok'] : v >= 80 ? ['Cerca', 'info'] : v >= 60 ? ['En riesgo', 'warn'] : ['Crítico', 'bad']);
   let data = null; // datos descifrados de la sesión (PotentaAuth)
   const f = { anio: null, meses: [], region: 'Todas', empresa: 'Ambas', proceso: 'Todos', asesor: '', orden: 'facturado', marcaVista: 'valor' };
@@ -115,11 +121,19 @@
     const topCli = [...cm.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
 
     const asesorOpts = [...new Set([...data.facturas, ...data.metas].filter((r) => pasa(r, { ignorarAsesor: true })).map((r) => r.asesor))].sort((a, b) => a.localeCompare(b, 'es'));
+    const regionAs = new Map();
+    [...data.procesos, ...data.facturas, ...data.metas].forEach((r) => { if (r.region && r.region !== 'Sin asignar') regionAs.set(r.asesor, r.region); });
+    // Asesores frente a su meta, en bloques Costa / Sierra / Sin región con su subtotal
+    const bloques = GRUPOS.map(([g, label]) => {
+      const xs = asesores.filter((a) => (regionAs.get(a.asesor) || 'Sin asignar') === g);
+      const fa = sum(xs, (a) => a.fa), me = sum(xs, (a) => a.me);
+      return { g, label, xs, fa, me, p: me > 0 ? (fa / me) * 100 : null };
+    }).filter((b) => b.xs.length);
     const disp = mesesDisp();
     const chip = (attr, val, cur, label = val) => `<button class="chip ${cur ? 'on' : ''}" data-${attr}="${esc(val)}">${esc(label)}</button>`;
     const barra = (fa, me, max) => `<div class="pbar" title="Facturado ${money(fa)} · Meta ${money(me)}">${me > 0 ? `<span class="pm" style="width:${(me / max) * 100}%"></span>` : ''}<span class="pf ${me > 0 && fa >= me ? 'ok' : ''}" style="width:${(fa / max) * 100}%"></span></div>`;
     const grupoCard = (titulo, rows) => `<div class="card"><h2>${titulo}</h2><table class="mini"><thead><tr><th class="nosort"></th><th class="nosort num">Facturado</th><th class="nosort num">Meta</th><th class="nosort num">Cumpl.</th></tr></thead><tbody>${
-      rows.map((r) => `<tr><td><b>${esc(r.g)}</b></td><td class="num">${money(r.fa)}</td><td class="num muted">${r.me ? money(r.me) : '—'}</td><td class="num">${r.p == null ? '—' : `<span class="badge ${estado(r.p)[1]}">${pct(r.p)}</span>`}</td></tr>`).join('')}</tbody></table></div>`;
+      rows.map((r) => `<tr><td><b>${esc(r.g === 'Sin asignar' ? 'Sin región' : r.g)}</b></td><td class="num">${money(r.fa)}</td><td class="num muted">${r.me ? money(r.me) : '—'}</td><td class="num">${r.p == null ? '—' : `<span class="badge ${estado(r.p)[1]}">${pct(r.p)}</span>`}</td></tr>`).join('')}</tbody></table></div>`;
 
     const corte = new Date((data.corte || data.facturas.reduce((m, r) => (r.fecha > m ? r.fecha : m), '')) + 'T12:00').toLocaleDateString('es-EC', { day: 'numeric', month: 'long', year: 'numeric' });
     root.innerHTML = `
@@ -131,17 +145,17 @@
       <div class="page-head"><h1>${asesor ? `Mis ventas · ${esc(window.PotentaAuth.sesion().asesor)}` : 'Dashboard comercial'}</h1>
         <span class="muted head-actions" style="font-size:.85rem"><span class="no-print">Datos SAP hasta el ${esc(corte)}</span> <button class="small-btn" id="c-pdf" title="Descargar este informe en PDF con los filtros actuales">⬇ Descargar PDF</button>${window.PotentaAuth.esAdmin() ? '<a class="small-btn" href="#importar" title="Subir un Excel nuevo de SAP">⬆ Actualizar desde Excel</a>' : ''}</span>
       </div>
-      <p class="print-filtros"><b>Periodo:</b> ${esc(periodoTxt)} · <b>Región:</b> ${esc(f.region)} · <b>Empresa:</b> ${esc(f.empresa === 'Ambas' ? 'ST e IP' : f.empresa)} · <b>Proceso:</b> ${esc(f.proceso)} · <b>Asesor:</b> ${esc(f.asesor || 'Todos')}</p>
+      <p class="print-filtros"><b>Periodo:</b> ${esc(periodoTxt)} · <b>Región:</b> ${esc(f.region === 'Sin asignar' ? 'Sin región' : f.region)} · <b>Empresa:</b> ${esc(f.empresa === 'Ambas' ? 'ST e IP' : f.empresa)} · <b>Proceso:</b> ${esc(f.proceso)} · <b>Asesor:</b> ${esc(f.asesor || 'Todos')}</p>
 
       <div class="card filtros">
         <div class="frow"><span class="flabel">Meses</span><div class="chips">
           ${chip('atajo', 'todo', !f.meses.length, 'Todo el año')}${chip('atajo', 'ult3', false, 'Últimos 3')}
           ${Array.from({ length: 12 }, (_, i) => i + 1).map((m) => `<button class="chip ${f.meses.length && f.meses.includes(m) ? 'on' : ''}" data-mes="${m}" ${disp.includes(m) ? '' : 'disabled'}>${MESES[m - 1]}</button>`).join('')}
         </div></div>
-        <div class="frow"><span class="flabel">Región</span><div class="chips">${['Todas', 'Costa', 'Sierra', 'Sin asignar'].map((r) => chip('region', r, f.region === r)).join('')}</div></div>
+        <div class="frow"><span class="flabel">Región</span><div class="chips">${['Todas', 'Costa', 'Sierra', 'Sin asignar'].map((r) => chip('region', r, f.region === r, r === 'Sin asignar' ? 'Sin región' : r)).join('')}</div></div>
         <div class="frow"><span class="flabel">Empresa</span><div class="chips">${[['Ambas', 'Ambas'], ['ST', 'ST · Sensortecsa'], ['IP', 'IP · Instruprocesos']].map(([v, l]) => chip('empresa', v, f.empresa === v, l)).join('')}</div></div>
         <div class="frow"><span class="flabel">Proceso</span><div class="chips">${['Todos', ...PROCS].map((p) => chip('proceso', p, f.proceso === p)).join('')}</div></div>
-        <div class="frow" ${asesor ? 'hidden' : ''}><span class="flabel">Asesor</span><select id="c-asesor" style="max-width:320px"><option value="">Todos los asesores</option>${asesorOpts.map((a) => `<option ${f.asesor === a ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select>
+        <div class="frow" ${asesor ? 'hidden' : ''}><span class="flabel">Asesor</span><select id="c-asesor" style="max-width:320px"><option value="">Todos los asesores</option>${opcionesPorGrupo(asesorOpts, (a) => regionAs.get(a), f.asesor)}</select>
           <button class="small" id="c-reset">Quitar filtros</button></div>
       </div>
 
@@ -186,7 +200,8 @@
         <p class="muted" style="margin-top:0;font-size:.85rem">La barra clara es la meta; el relleno, lo facturado en los meses elegidos. La meta es mensual y se multiplica por los meses elegidos (${nM} ${nM === 1 ? 'mes' : 'meses'}).</p>
         <div class="table-wrap flat"><table>
           <thead><tr><th class="nosort">Asesor</th><th class="nosort">Región</th><th class="nosort" style="min-width:160px"></th><th class="nosort num">Facturado</th><th class="nosort num">Meta</th><th class="nosort num">Cumpl.</th><th class="nosort">Estado</th></tr></thead>
-          <tbody>${asesores.map((a) => { const [t, c] = estado(a.p); return `<tr><td><b>${esc(a.asesor)}</b></td><td class="muted">${esc(a.region)}</td><td>${barra(a.fa, a.me, maxAs)}</td><td class="num">${money(a.fa)}</td><td class="num muted">${a.me ? money(a.me) : '—'}</td><td class="num">${pct(a.p)}</td><td><span class="badge ${c}">${t}</span></td></tr>`; }).join('') || '<tr><td colspan="7" class="empty">Sin datos con estos filtros.</td></tr>'}</tbody>
+          <tbody>${bloques.map((b) => { const [tb, cb] = estado(b.p); return `<tr class="grupo-row"><td colspan="3"><b>${esc(b.label)}</b> <span class="muted">· ${b.xs.length} ${b.xs.length === 1 ? 'asesor' : 'asesores'}</span></td><td class="num">${money(b.fa)}</td><td class="num muted">${b.me ? money(b.me) : '—'}</td><td class="num">${pct(b.p)}</td><td>${b.me ? `<span class="badge ${cb}">${tb}</span>` : ''}</td></tr>`
+            + b.xs.map((a) => { const [t, c] = estado(a.p); return `<tr><td><b>${esc(a.asesor)}</b></td><td class="muted">${esc(b.g === 'Sin asignar' ? 'Sin región' : b.g)}</td><td>${barra(a.fa, a.me, maxAs)}</td><td class="num">${money(a.fa)}</td><td class="num muted">${a.me ? money(a.me) : '—'}</td><td class="num">${pct(a.p)}</td><td><span class="badge ${c}">${t}</span></td></tr>`; }).join(''); }).join('') || '<tr><td colspan="7" class="empty">Sin datos con estos filtros.</td></tr>'}</tbody>
         </table></div>
       </div>
 
