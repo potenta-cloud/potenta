@@ -64,6 +64,12 @@
     [...(data.facturas || []), ...(data.cotizaciones || []), ...(data.metas || []), ...(data.grupos || [])]
       .forEach((r) => { if (r.asesor && r.region && r.region !== 'Sin asignar') regiones.set(norm(r.asesor), r.region); });
     const grupoDe = (r) => regiones.get(norm(r.propietario)) || 'Sin asignar';
+    const grupoNombre = (g) => (g === 'Sin asignar' ? 'Sin región' : g);
+    // Lista de asesores separada por grupo: Costa, Sierra y los que aún no tienen región
+    const opcionesPorGrupo = (nombres, sel) => GRUPOS.map((g) => {
+      const xs = nombres.filter((n) => (regiones.get(norm(n)) || 'Sin asignar') === g);
+      return xs.length ? `<optgroup label="${grupoNombre(g)} (${xs.length})">${xs.map((p) => `<option ${sel === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}</optgroup>` : '';
+    }).join('');
 
     const anios = [...new Set(todos.map((r) => r.anio))].filter(Boolean).sort((a, b) => b - a);
     if (data !== ultimos) { ultimos = data; if (f.anio !== 'todos' && !anios.includes(f.anio)) { f.anio = null; f.meses = []; } }
@@ -104,6 +110,12 @@
     };
     const porGrupo = agrupar(grupoDe, sel).sort((a, b) => GRUPOS.indexOf(a.nombre) - GRUPOS.indexOf(b.nombre));
     const porProp = agrupar(prop, sel).sort(ORDEN[f.orden] || ORDEN.n);
+    // Por asesor en bloques Costa / Sierra / Sin región, cada uno con su subtotal
+    const bloquesProp = GRUPOS.map((g) => {
+      const xs = porProp.filter((r) => grupoDe(r.rs[0]) === g);
+      const rs = xs.flatMap((r) => r.rs);
+      return { g, xs, hoy: hoyEn(rs), ...conv(rs) };
+    }).filter((b) => b.xs.length);
     const porCoprop = agrupar(coprop, sel).sort((a, b) => (a.nombre === SIN) - (b.nombre === SIN) || (ORDEN[f.orden] || ORDEN.n)(a, b));
     const comparte = (rs) => {
       const m = new Map(); rs.forEach((r) => m.set(prop(r), (m.get(prop(r)) || 0) + 1));
@@ -133,7 +145,7 @@
 
     const chip = (attr, val, on, label = val, dis = false) => `<button class="chip ${on ? 'on' : ''}" data-${attr}="${esc(val)}" ${dis ? 'disabled' : ''}>${esc(label)}</button>`;
     const et = f.etapa ? NOMBRE[f.etapa] : '';
-    const quienTxt = [f.grupo !== 'Todos' && `grupo <b>${esc(f.grupo)}</b>`, f.prop && `asesor <b>${esc(f.prop)}</b>`, f.coprop && `copropietario <b>${esc(f.coprop)}</b>`].filter(Boolean).join(', ') || 'todos los asesores';
+    const quienTxt = [f.grupo !== 'Todos' && `grupo <b>${esc(grupoNombre(f.grupo))}</b>`, f.prop && `asesor <b>${esc(f.prop)}</b>`, f.coprop && `copropietario <b>${esc(f.coprop)}</b>`].filter(Boolean).join(', ') || 'todos los asesores';
     const periodoTxt = f.anio === 'todos' ? 'Todos los años' : f.meses.length ? `${f.meses.map((m) => MESES[m - 1]).join(', ')} ${f.anio}` : `${f.anio} completo`;
     const act = data.generado ? new Date(data.generado).toLocaleString('es-EC', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : '';
     const leyenda = '<span class="sleg"><i class="s-ped"></i>Pedido <i class="s-fac"></i>Facturación <i class="s-per"></i>Perdido</span>';
@@ -150,11 +162,11 @@
       </div>
       <div class="page-head"><h1>Gestión HubSpot</h1>
         <span class="muted head-actions" style="font-size:.85rem"><span class="no-print">Actualizado: ${esc(act)}</span> <button class="small-btn" id="h-pdf">⬇ Descargar PDF</button></span></div>
-      <p class="print-filtros"><b>Creados en:</b> ${esc(periodoTxt)} · <b>Grupo:</b> ${esc(f.grupo)} · <b>Asesor:</b> ${esc(f.prop || 'Todos')} · <b>Copropietario:</b> ${esc(f.coprop || 'Todos')} · <b>Etapa:</b> ${esc(et || 'Todas')}</p>
+      <p class="print-filtros"><b>Creados en:</b> ${esc(periodoTxt)} · <b>Grupo:</b> ${esc(grupoNombre(f.grupo))} · <b>Asesor:</b> ${esc(f.prop || 'Todos')} · <b>Copropietario:</b> ${esc(f.coprop || 'Todos')} · <b>Etapa:</b> ${esc(et || 'Todas')}</p>
 
       <div class="card filtros hs-filtros">
-        <div class="frow"><span class="flabel">Grupo</span><div class="chips">${['Todos', 'Costa', 'Sierra'].map((g) => chip('grupo', g, f.grupo === g)).join('')}</div></div>
-        <div class="frow"><span class="flabel">Asesor</span><select id="h-prop" style="max-width:320px"><option value="">Todos los asesores</option>${props.map((p) => `<option ${f.prop === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select></div>
+        <div class="frow"><span class="flabel">Grupo</span><div class="chips">${chip('grupo', 'Todos', f.grupo === 'Todos')}${GRUPOS.map((g) => chip('grupo', g, f.grupo === g, grupoNombre(g))).join('')}</div></div>
+        <div class="frow"><span class="flabel">Asesor</span><select id="h-prop" style="max-width:320px"><option value="">Todos los asesores</option>${opcionesPorGrupo(props, f.prop)}</select></div>
         <div class="frow"><span class="flabel">Copropietario</span><select id="h-coprop" style="max-width:320px"><option value="">Todos los copropietarios</option>${coprops.map((p) => `<option ${f.coprop === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select>
           <button class="small" id="h-reset">Quitar filtros</button></div>
         <div class="frow"><span class="flabel">Etapa</span><div class="chips">${chip('etapa', '', !f.etapa, 'Todas')}${ABIERTAS.map((e) => chip('etapa', e, f.etapa === e, NOMBRE[e])).join('')}</div></div>
@@ -195,16 +207,17 @@
         <p class="muted" style="margin-top:0;font-size:.85rem">Sobre ${sobreTxt}. Toca un grupo para filtrar.</p>
         <div class="table-wrap flat scroll"><table>
           <thead><tr><th class="nosort">Grupo</th>${colHoy}<th class="nosort num">Negocios</th>${cabConv}<th class="nosort num">Valor pedido</th><th class="nosort num">Valor facturado</th></tr></thead>
-          <tbody>${porGrupo.map((r) => `<tr><td>${r.nombre === 'Sin asignar' ? `<b>${esc(r.nombre)}</b>` : `<a href="#hubspot" data-fgrupo="${esc(r.nombre)}"><b>${esc(r.nombre)}</b></a>`}</td>${celHoy(r)}<td class="num">${int(r.n)}</td>${celdasConv(r)}<td class="num">${money(r.vped)}</td><td class="num">${money(r.vfac)}</td></tr>`).join('') || '<tr><td colspan="12" class="empty">Sin negocios con estos filtros.</td></tr>'}</tbody>
+          <tbody>${porGrupo.map((r) => `<tr><td><a href="#hubspot" data-fgrupo="${esc(r.nombre)}"><b>${esc(grupoNombre(r.nombre))}</b></a></td>${celHoy(r)}<td class="num">${int(r.n)}</td>${celdasConv(r)}<td class="num">${money(r.vped)}</td><td class="num">${money(r.vfac)}</td></tr>`).join('') || '<tr><td colspan="12" class="empty">Sin negocios con estos filtros.</td></tr>'}</tbody>
         </table></div>
       </div>` : ''}
 
       <div class="card" style="margin-bottom:16px">
         <div class="card-head"><h2>Por asesor</h2>${ordenSel}</div>
-        <p class="muted" style="margin-top:0;font-size:.85rem">Asesor = propietario del negocio. Sobre ${sobreTxt}. Toca un nombre para filtrar.</p>
+        <p class="muted" style="margin-top:0;font-size:.85rem">Asesor = propietario del negocio, separados en Costa, Sierra y Sin región (los que aún no tienen grupo: asígnalos en Usuarios → Grupo de cada asesor). Sobre ${sobreTxt}. Toca un nombre para filtrar.</p>
         <div class="table-wrap flat scroll print-full"><table>
-          <thead><tr><th class="nosort">Asesor</th><th class="nosort">Grupo</th>${colHoy}<th class="nosort num">Negocios</th>${cabConv}<th class="nosort num">Valor pedido</th><th class="nosort num">Valor facturado</th></tr></thead>
-          <tbody>${porProp.map((r) => `<tr><td><a href="#hubspot" data-fprop="${esc(r.nombre)}"><b>${esc(r.nombre)}</b></a></td><td class="muted">${esc(grupoDe(r.rs[0]))}</td>${celHoy(r)}<td class="num">${int(r.n)}</td>${celdasConv(r)}<td class="num">${money(r.vped)}</td><td class="num">${money(r.vfac)}</td></tr>`).join('') || '<tr><td colspan="13" class="empty">Sin negocios con estos filtros.</td></tr>'}</tbody>
+          <thead><tr><th class="nosort">Asesor</th>${colHoy}<th class="nosort num">Negocios</th>${cabConv}<th class="nosort num">Valor pedido</th><th class="nosort num">Valor facturado</th></tr></thead>
+          <tbody>${bloquesProp.map((b) => `<tr class="grupo-row"><td><b>${esc(grupoNombre(b.g))}</b> <span class="muted">· ${b.xs.length} ${b.xs.length === 1 ? 'asesor' : 'asesores'}</span></td>${celHoy(b)}<td class="num">${int(b.n)}</td>${celdasConv(b)}<td class="num">${money(b.vped)}</td><td class="num">${money(b.vfac)}</td></tr>`
+            + b.xs.map((r) => `<tr><td style="padding-left:22px"><a href="#hubspot" data-fprop="${esc(r.nombre)}"><b>${esc(r.nombre)}</b></a></td>${celHoy(r)}<td class="num">${int(r.n)}</td>${celdasConv(r)}<td class="num">${money(r.vped)}</td><td class="num">${money(r.vfac)}</td></tr>`).join('')).join('') || '<tr><td colspan="12" class="empty">Sin negocios con estos filtros.</td></tr>'}</tbody>
         </table></div>
       </div>
 
