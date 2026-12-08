@@ -350,10 +350,11 @@
       <section class="card imp-sec">
         <div class="card-head"><h2>${st.libros.length ? '3' : '2'}. Metas mensuales por asesor</h2><span class="muted" style="font-size:.85rem">Total mensual: <b>${money(totalMeta)}</b></span></div>
         <p class="muted" style="margin-top:0">Edita aquí las metas (por mes). Se guardan junto con los datos.</p>
-        <datalist id="imp-asesores">${[...new Set((st.actual.facturas || []).map((f) => f.asesor))].sort().map((a) => `<option value="${esc(a)}">`).join('')}</datalist>
+        <datalist id="imp-asesores">${[...new Set([...(st.actual.facturas || []), ...st.metas, ...st.equipo, ...A().cuentas()].map((f) => String(f.asesor || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es')).map((a) => `<option value="${esc(a)}">`).join('')}</datalist>
         <div class="table-wrap flat"><table class="metas-tbl"><thead><tr><th class="nosort">Asesor</th><th class="nosort">Región</th><th class="nosort">Empresa</th><th class="nosort">Tipo</th><th class="nosort num">Meta mensual</th><th class="nosort"></th></tr></thead>
           <tbody>${filasMeta}</tbody></table></div>
-        <button class="small" id="imp-addmeta" style="margin-top:8px">+ Agregar meta</button>
+        <button class="small" id="imp-addmeta" style="margin-top:8px">+ Agregar asesor / meta</button>
+        <p class="muted" style="margin:8px 0 0;font-size:.85rem">Puedes agregar a alguien que todavía no factura: escribe su nombre tal como aparecerá en SAP. Desde que empiece a facturar, sus ventas se suman solas a su meta. Si un asesor comercial no tiene meta, su proceso usa la suma de las metas de sus ATD y ATV.</p>
       </section>
       <section class="card imp-sec">
         <h2>${st.libros.length ? '4' : '3'}. Equipo comercial</h2>
