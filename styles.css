@@ -233,6 +233,7 @@ dialog form { padding: 20px; max-height: 85vh; overflow-y: auto; }
 .kpi.tile { background: var(--surface-2); border-radius: 10px; padding: 12px; }
 .table-wrap.flat { box-shadow: none; }
 .table-wrap.scroll { max-height: 420px; overflow-y: auto; }
+.table-wrap.scroll thead th { position: sticky; top: 0; z-index: 2; box-shadow: inset 0 -1px 0 var(--border); }
 table.mini th, table.mini td { padding: 8px 6px; }
 .bars.tall { height: 200px; }
 .bars .d { font-size: .68rem; font-variant-numeric: tabular-nums; min-height: 1em; }
@@ -320,6 +321,7 @@ body.sin-sesion #app { flex: 1; display: flex; align-items: center; justify-cont
   .table-wrap, .table-wrap.scroll, .print-full { max-height: none !important; overflow: visible !important; }
   table { font-size: 10px; }
   th, td { padding: 3px 6px !important; }
+  .table-wrap.scroll thead th { position: static !important; }
   thead { display: table-header-group; }
   tr { break-inside: avoid; }
   .pbar { min-width: 90px; }
