@@ -49,7 +49,7 @@
   const cabConv = `<th class="nosort num">Pedido</th><th class="nosort num">% Pedido</th><th class="nosort num">Facturación</th><th class="nosort num">% Fact.</th>
     <th class="nosort num">Perdidos</th><th class="nosort num">Abiertos</th><th class="nosort" style="min-width:110px"></th>`;
 
-  const f = { grupo: 'Todos', anio: null, meses: [], prop: '', coprop: '', etapa: '', orden: 'n', todosDet: false };
+  const f = { grupo: 'Todos', anio: null, meses: [], prop: '', coprop: '', etapa: '', orden: 'n', todosDet: false, umbral: 60 };
   let ultimos = null;
 
   function render(root) {
@@ -142,6 +142,29 @@
     });
     const conFechas = todos.some((r) => r.nombre != null);
 
+    // Pronóstico: negocios abiertos hoy × tasa histórica de su etapa (de los que ya se definieron, cuántos llegaron a Pedido)
+    // Los abiertos no dependen del año de creación: se usan grupo, asesor y copropietario.
+    const ganado = (r) => r.etapa === 'W' || r.etapa === 'F';
+    const tasaDe = (rows, e) => { const res = rows.filter((r) => paso(r, e) && (ganado(r) || r.etapa === 'L')); return { n: res.length, t: res.length ? res.filter(ganado).length / res.length : null }; };
+    const MIN_HIST = 10; // con menos casos definidos se usa la tasa de toda la empresa
+    const tasas = Object.fromEntries(ABIERTAS.map((e) => { const loc = tasaDe(sinPeriodo, e); return [e, loc.n >= MIN_HIST ? { ...loc, gen: false } : { ...tasaDe(todos, e), gen: true }]; }));
+    const abiertosHoy = sinPeriodo.filter((r) => ABIERTAS.includes(r.etapa));
+    const esperado = (r) => (r.valor || 0) * (tasas[r.etapa].t || 0);
+    const pron = ABIERTAS.map((e) => { const rs = abiertosHoy.filter((r) => r.etapa === e); return { e, t: tasas[e].t, n: rs.length, v: rs.reduce((x, r) => x + (r.valor || 0), 0), esp: rs.reduce((x, r) => x + esperado(r), 0) }; });
+    const pronTot = { n: abiertosHoy.length, v: pron.reduce((x, r) => x + r.v, 0), esp: pron.reduce((x, r) => x + r.esp, 0) };
+    // Ciclo de venta: días desde que se creó hasta que pasó a Pedido (o Facturación)
+    const ciclo = (rows) => { const ds = rows.filter(ganado).map((r) => dias(r.creado, r.fped || r.ffac)).filter((d) => d != null).sort((a, b) => a - b);
+      return ds.length ? { prom: ds.reduce((x, d) => x + d, 0) / ds.length, med: ds[Math.floor(ds.length / 2)], n: ds.length } : null; };
+    const cicloSel = ciclo(base);
+    const pronAs = [...new Set(abiertosHoy.map(prop))].map((nombre) => { const rs = abiertosHoy.filter((r) => prop(r) === nombre);
+      return { nombre, g: grupoDe(rs[0]), n: rs.length, v: rs.reduce((x, r) => x + (r.valor || 0), 0), esp: rs.reduce((x, r) => x + esperado(r), 0), ciclo: ciclo(sinPeriodo.filter((r) => prop(r) === nombre)) }; })
+      .sort((a, b) => b.esp - a.esp);
+    const bloquesPron = GRUPOS.map((g) => { const xs = pronAs.filter((r) => r.g === g); return { g, xs, n: xs.reduce((x, r) => x + r.n, 0), v: xs.reduce((x, r) => x + r.v, 0), esp: xs.reduce((x, r) => x + r.esp, 0) }; }).filter((b) => b.xs.length);
+    // Estancados: abiertos sin avanzar más días que el umbral (desde que entraron a Seguimiento, o desde que se crearon)
+    const desde = (r) => (r.etapa === 'S' && r.fseg ? r.fseg : r.creado);
+    const estancados = abiertosHoy.map((r) => ({ r, d: dias(desde(r), hoyIso) })).filter((x) => x.d != null && x.d > f.umbral).sort((a, b) => (b.r.valor || 0) - (a.r.valor || 0) || b.d - a.d);
+    const vEst = estancados.reduce((x, e) => x + (e.r.valor || 0), 0);
+
     // Detalle de cerrados (Pedido o Facturación) con sus fechas
     const cerrados = sel.filter((r) => r.etapa === 'W' || r.etapa === 'F')
       .sort((a, b) => String(cierre(b) || '').localeCompare(String(cierre(a) || '')) || b.valor - a.valor);
@@ -205,6 +228,40 @@
             ${x.c ? `<td class="num">${int(x.c.n)}</td>${celdasConv(x.c)}` : '<td class="num muted">—</td><td colspan="7"></td>'}</tr>`).join('')}</tbody>
         </table></div>
         <p class="muted" style="margin:10px 0 0;font-size:.85rem"><b>Pedido → Facturación:</b> de ${int(llegaronPedido.length)} negocios que llegaron a Pedido, <b>${int(aFact)}</b> pasaron a Facturación (<b>${pct(div(aFact, llegaronPedido.length))}</b>).</p>
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <h2>Pronóstico de pedidos con lo que hay abierto hoy</h2>
+        <p class="muted" style="margin-top:0;font-size:.85rem">Para ${quienTxt}, sin importar cuándo se crearon. <b>Tasa histórica</b>: de los negocios que pasaron por esa etapa y ya se definieron, cuántos llegaron a Pedido (los perdidos cuentan en contra; los que siguen abiertos no cuentan). <b>Valor esperado</b> = valor abierto × tasa. Es una estimación: sirve para comparar con la meta y ver dónde está la plata, no es un compromiso.</p>
+        <div class="kpis" style="margin-bottom:12px">
+          <div class="kpi tile"><div class="label">Abiertos hoy</div><div class="value" style="font-size:1.25rem">${int(pronTot.n)}</div><div class="sub">${money(pronTot.v)} en juego</div></div>
+          <div class="kpi tile"><div class="label">Pedidos esperados</div><div class="value" style="font-size:1.25rem">${money(pronTot.esp)}</div><div class="sub">${pct(div(pronTot.esp, pronTot.v))} del valor abierto</div></div>
+          <div class="kpi tile"><div class="label">Ciclo de venta</div><div class="value" style="font-size:1.25rem">${cicloSel ? `${int(cicloSel.prom)} días` : '—'}</div><div class="sub">${cicloSel ? `promedio de creado a Pedido · mediana ${int(cicloSel.med)} d · ${int(cicloSel.n)} negocios creados en ${esc(periodoTxt)}` : 'sin negocios ganados en el periodo'}</div></div>
+          <div class="kpi tile"><div class="label">Estancados (+${f.umbral} días)</div><div class="value" style="font-size:1.25rem">${int(estancados.length)}</div><div class="sub">${money(vEst)} · ${pct(div(vEst, pronTot.v))} del valor abierto</div></div>
+        </div>
+        <div class="table-wrap flat"><table>
+          <thead><tr><th class="nosort">Etapa</th><th class="nosort num">Abiertos hoy</th><th class="nosort num">Valor abierto</th><th class="nosort num">Tasa histórica a Pedido</th><th class="nosort num">Valor esperado</th></tr></thead>
+          <tbody>${pron.map((x) => `<tr><td><b>${esc(NOMBRE[x.e])}</b></td><td class="num">${int(x.n)}</td><td class="num">${money(x.v)}</td>
+            <td class="num" title="Negocios que pasaron por esta etapa y ya se definieron (Pedido, Facturación o perdido)">${x.t == null ? '<span class="muted">sin historial</span>' : `<b>${pct(x.t * 100)}</b> <span class="muted" style="font-size:.8rem">de ${int(tasas[x.e].n)}${tasas[x.e].gen ? ', toda la empresa' : ''}</span>`}</td><td class="num"><b>${money(x.esp)}</b></td></tr>`).join('')}
+            <tr class="grupo-row"><td><b>Total</b></td><td class="num"><b>${int(pronTot.n)}</b></td><td class="num"><b>${money(pronTot.v)}</b></td><td class="num">${pct(div(pronTot.esp, pronTot.v))}</td><td class="num"><b>${money(pronTot.esp)}</b></td></tr></tbody>
+        </table></div>
+        ${!f.prop && pronAs.length > 1 ? `<h3 style="margin:16px 0 8px;font-size:1rem">Por asesor</h3>
+        <div class="table-wrap flat scroll"><table>
+          <thead><tr><th class="nosort">Asesor</th><th class="nosort num">Abiertos hoy</th><th class="nosort num">Valor abierto</th><th class="nosort num">Valor esperado</th><th class="nosort num">Ciclo de venta</th></tr></thead>
+          <tbody>${bloquesPron.map((b) => `<tr class="grupo-row"><td><b>${esc(grupoNombre(b.g))}</b></td><td class="num">${int(b.n)}</td><td class="num">${money(b.v)}</td><td class="num"><b>${money(b.esp)}</b></td><td></td></tr>`
+            + b.xs.map((r) => `<tr><td style="padding-left:22px"><a href="#hubspot" data-fprop="${esc(r.nombre)}"><b>${esc(r.nombre)}</b></a></td><td class="num">${int(r.n)}</td><td class="num">${money(r.v)}</td><td class="num">${money(r.esp)}</td><td class="num" title="Promedio de días de creado a Pedido, todos sus negocios ganados">${r.ciclo ? `${int(r.ciclo.prom)} d <span class="muted">(${int(r.ciclo.n)})</span>` : '—'}</td></tr>`).join('')).join('')}</tbody>
+        </table></div>` : ''}
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <div class="card-head"><h2>Negocios estancados (${int(estancados.length)})</h2><div class="chips">${[30, 60, 90, 180].map((u) => chip('umbral', u, f.umbral === u, `+${u} días`)).join('')}</div></div>
+        <p class="muted" style="margin-top:0;font-size:.85rem">Negocios abiertos de ${quienTxt} que llevan más de <b>${f.umbral} días</b> sin avanzar: en Seguimiento se cuenta desde que entraron a Seguimiento; en las demás etapas, desde que se crearon. Ordenados por valor. Es la lista para revisar con cada asesor: avanzar, reactivar o dar por perdido.</p>
+        <div class="table-wrap flat scroll print-full"><table>
+          <thead><tr><th class="nosort">Negocio</th><th class="nosort">Etapa</th><th class="nosort num">Días</th><th class="nosort">Creado</th><th class="nosort">Asesor</th><th class="nosort">Copropietario</th><th class="nosort num">Valor</th></tr></thead>
+          <tbody>${estancados.map(({ r, d }) => `<tr><td><a href="https://app.hubspot.com/contacts/${HS_PORTAL}/record/0-3/${encodeURIComponent(r.id)}" target="_blank" rel="noopener">${esc(r.nombre || `Negocio ${r.id}`)}</a></td>
+            <td>${esc(NOMBRE[r.etapa])}</td><td class="num"><span class="badge ${d > 180 ? 'bad' : d > 90 ? 'warn' : 'info'}">${int(d)} d</span></td><td>${esc(fdia(r.creado))}</td>
+            <td>${esc(prop(r))}</td><td>${esc(coprop(r))}</td><td class="num">${money(r.valor)}</td></tr>`).join('') || `<tr><td colspan="7" class="empty">Ningún negocio abierto lleva más de ${f.umbral} días sin avanzar.</td></tr>`}</tbody>
+        </table></div>
       </div>
 
       ${f.grupo === 'Todos' && !f.prop ? `<div class="card" style="margin-bottom:16px">
@@ -272,6 +329,7 @@
     $('#h-reset', root).onclick = () => { Object.assign(f, { grupo: 'Todos', meses: [], prop: '', coprop: '', etapa: '', todosDet: false }); rerender(); };
     $$('[data-grupo]', root).forEach((b) => b.onclick = () => { f.grupo = b.dataset.grupo; f.prop = ''; f.coprop = ''; rerender(); });
     $$('[data-etapa]', root).forEach((b) => b.onclick = () => { f.etapa = b.dataset.etapa; rerender(); });
+    $$('[data-umbral]', root).forEach((b) => b.onclick = () => { f.umbral = Number(b.dataset.umbral); rerender(); });
     $$('[data-anio]', root).forEach((b) => b.onclick = () => { f.anio = b.dataset.anio === 'todos' ? 'todos' : Number(b.dataset.anio); f.meses = []; rerender(); });
     $$('[data-mes]', root).forEach((b) => b.onclick = () => {
       if (b.dataset.mes === 'todo') f.meses = [];
