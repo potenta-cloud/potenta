@@ -61,7 +61,14 @@
     const nM = ms.length;
     const metas = metasFiltradas().map((x) => ({ ...x, meta: x.meta * nM }));
     const facturado = sum(periodo, (r) => r.valor);
-    const meta = sum(metas, (x) => x.meta);
+    // Meta de la empresa por carteras (Actualizar datos → Metas por cartera): total = todas las carteras,
+    // Costa = Global + Foránea, Sierra = S2, S3, PDV y CAP. Solo sin filtros de empresa, proceso ni asesor, y no para
+    // asesores; con esos filtros (o para un asesor) la meta es la suma de las metas de los asesores
+    const metaPorCartera = !window.PotentaAuth.esAsesor() && f.empresa === 'Ambas' && f.proceso === 'Todos' && !f.asesor;
+    const REG_CART = { Costa: ['Global', 'Foránea'], Sierra: ['Sierra'], 'Sin asignar': [] };
+    const metaCarteras = (gs) => sum(window.PotentaAuth.metasCarteraDe(data).filter((x) => !gs || gs.includes(grupoCartera(String(x.cartera).trim().toUpperCase()))), (x) => Number(x.meta));
+    const metaMes = metaPorCartera ? metaCarteras(f.region === 'Todas' ? null : REG_CART[f.region] || []) : sum(metasFiltradas(), (x) => x.meta);
+    const meta = metaMes * nM;
     const cumpl = meta > 0 ? (facturado / meta) * 100 : null;
     const clientes = new Set(periodo.map((r) => r.cliente)).size;
 
@@ -91,7 +98,7 @@
     const mesesAnio = cM - 1 + (habResta > 0 ? Math.max(1, habHechos) / habMes : 1);
     const ytd = sum(base.filter((r) => r.mes <= cM), (r) => r.valor);
     const proyAnio = anioEnCurso && mesesAnio > 0 ? (ytd / mesesAnio) * 12 : null;
-    const metaAnio = sum(metasFiltradas(), (x) => x.meta) * 12;
+    const metaAnio = metaMes * 12;
     const periodoTxt = ms.length === 1 ? `${MESES_L[ms[0] - 1]} ${f.anio}` : ms.length === mesesDisp().length ? `${f.anio} completo (${MESES_L[ms[0] - 1]}–${MESES_L[ms[ms.length - 1] - 1]})` : `${ms.map((m) => MESES[m - 1]).join(', ')} ${f.anio}`;
 
     // Mensual
@@ -110,15 +117,9 @@
     });
     const porEmpresa = grupo('empresa', ['ST', 'IP'].filter((e) => f.empresa === 'Ambas' || f.empresa === e));
     const porRegion = grupo('region', ['Costa', 'Sierra', 'Sin asignar'].filter((g) => f.region === 'Todas' || f.region === g));
-    // Meta de cada región por carteras (Actualizar datos → Metas por cartera): Costa = Global + Foránea, Sierra = carteras
-    // de Sierra. Es meta de toda la empresa: solo sin filtros de empresa, proceso ni asesor, y no para asesores
-    const regionPorCartera = !window.PotentaAuth.esAsesor() && f.empresa === 'Ambas' && f.proceso === 'Todos' && !f.asesor;
-    if (regionPorCartera) {
-      const mc = window.PotentaAuth.metasCarteraDe(data);
-      const de = (gs) => sum(mc.filter((x) => gs.includes(grupoCartera(String(x.cartera).trim().toUpperCase()))), (x) => Number(x.meta)) * nM;
-      const MR = { Costa: de(['Global', 'Foránea']), Sierra: de(['Sierra']), 'Sin asignar': 0 };
-      porRegion.forEach((r) => { r.me = MR[r.g] || 0; r.p = r.me > 0 ? (r.fa / r.me) * 100 : null; r.pp = r.me > 0 ? (r.py / r.me) * 100 : null; });
-    }
+    // Meta de cada región por carteras (ver metaPorCartera arriba)
+    const regionPorCartera = metaPorCartera;
+    if (regionPorCartera) porRegion.forEach((r) => { r.me = metaCarteras(REG_CART[r.g] || []) * nM; r.p = r.me > 0 ? (r.fa / r.me) * 100 : null; r.pp = r.me > 0 ? (r.py / r.me) * 100 : null; });
 
     // Por cartera, en cuadros agrupados: Global (C1-C3), Foránea (C5, C7, C8), Sierra (S2, S3, PDV, CAP) y Otras
     const cam = new Map();
