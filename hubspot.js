@@ -121,6 +121,11 @@
       const m = new Map(); rs.forEach((r) => m.set(prop(r), (m.get(prop(r)) || 0) + 1));
       return [...m.entries()].sort((a, b) => b[1] - a[1]).map(([n, c]) => `${esc(n)} <span class="muted">(${int(c)})</span>`).join(' · ');
     };
+    // Por copropietario en bloques según la región del propio copropietario; los negocios sin copropietario van al final
+    const regionCop = (n) => regiones.get(norm(n)) || 'Sin asignar';
+    const bloquesCoprop = [...GRUPOS.map((g) => ({ g, xs: porCoprop.filter((r) => r.nombre !== SIN && regionCop(r.nombre) === g) })),
+      { g: SIN, xs: porCoprop.filter((r) => r.nombre === SIN) }]
+      .filter((b) => b.xs.length).map((b) => { const rs = b.xs.flatMap((r) => r.rs); return { ...b, hoy: hoyEn(rs), ...conv(rs) }; });
 
     // Seguimiento mes a mes (año elegido): entradas a Seguimiento y salidas a Pedido / Facturación / Perdido
     const anioMes = f.anio === 'todos' ? anios[0] : f.anio;
@@ -167,7 +172,7 @@
       <div class="card filtros hs-filtros">
         <div class="frow"><span class="flabel">Grupo</span><div class="chips">${chip('grupo', 'Todos', f.grupo === 'Todos')}${GRUPOS.map((g) => chip('grupo', g, f.grupo === g, grupoNombre(g))).join('')}</div></div>
         <div class="frow"><span class="flabel">Asesor</span><select id="h-prop" style="max-width:320px"><option value="">Todos los asesores</option>${opcionesPorGrupo(props, f.prop)}</select></div>
-        <div class="frow"><span class="flabel">Copropietario</span><select id="h-coprop" style="max-width:320px"><option value="">Todos los copropietarios</option>${coprops.map((p) => `<option ${f.coprop === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select>
+        <div class="frow"><span class="flabel">Copropietario</span><select id="h-coprop" style="max-width:320px"><option value="">Todos los copropietarios</option>${opcionesPorGrupo(coprops.filter((p) => p !== SIN), f.coprop)}${coprops.includes(SIN) ? `<option ${f.coprop === SIN ? 'selected' : ''}>${esc(SIN)}</option>` : ''}</select>
           <button class="small" id="h-reset">Quitar filtros</button></div>
         <div class="frow"><span class="flabel">Etapa</span><div class="chips">${chip('etapa', '', !f.etapa, 'Todas')}${ABIERTAS.map((e) => chip('etapa', e, f.etapa === e, NOMBRE[e])).join('')}</div></div>
         <div class="frow"><span class="flabel">Creados en</span><div class="chips">${anios.map((a) => chip('anio', a, f.anio === a)).join('')}${chip('anio', 'todos', f.anio === 'todos', 'Todos los años')}</div></div>
@@ -223,10 +228,11 @@
 
       <div class="card" style="margin-bottom:16px">
         <div class="card-head"><h2>Por copropietario</h2>${ordenSel}</div>
-        <p class="muted" style="margin-top:0;font-size:.85rem">Sobre ${sobreTxt}. <b>Comparte con</b>: de qué asesor son los negocios que acompaña y cuántos de cada uno. Toca un nombre para filtrar.</p>
+        <p class="muted" style="margin-top:0;font-size:.85rem">Separados en Costa, Sierra y Sin región según la región del copropietario. Sobre ${sobreTxt}. <b>Comparte con</b>: de qué asesor son los negocios que acompaña y cuántos de cada uno. Toca un nombre para filtrar.</p>
         <div class="table-wrap flat scroll print-full"><table>
           <thead><tr><th class="nosort">Copropietario</th>${colHoy}<th class="nosort num">Negocios</th><th class="nosort" style="min-width:220px">Comparte con</th>${cabConv}<th class="nosort num">Valor pedido</th><th class="nosort num">Valor facturado</th></tr></thead>
-          <tbody>${porCoprop.map((r) => `<tr><td><a href="#hubspot" data-fcoprop="${esc(r.nombre)}"><b>${esc(r.nombre)}</b></a></td>${celHoy(r)}<td class="num">${int(r.n)}</td><td style="font-size:.85rem">${comparte(r.rs)}</td>${celdasConv(r)}<td class="num">${money(r.vped)}</td><td class="num">${money(r.vfac)}</td></tr>`).join('') || '<tr><td colspan="13" class="empty">Sin negocios con estos filtros.</td></tr>'}</tbody>
+          <tbody>${bloquesCoprop.map((b) => (b.g === SIN ? '' : `<tr class="grupo-row"><td><b>${esc(grupoNombre(b.g))}</b> <span class="muted">· ${b.xs.length} ${b.xs.length === 1 ? 'copropietario' : 'copropietarios'}</span></td>${celHoy(b)}<td class="num">${int(b.n)}</td><td></td>${celdasConv(b)}<td class="num">${money(b.vped)}</td><td class="num">${money(b.vfac)}</td></tr>`)
+            + b.xs.map((r) => `<tr><td${b.g === SIN ? '' : ' style="padding-left:22px"'}><a href="#hubspot" data-fcoprop="${esc(r.nombre)}"><b>${esc(r.nombre)}</b></a></td>${celHoy(r)}<td class="num">${int(r.n)}</td><td style="font-size:.85rem">${comparte(r.rs)}</td>${celdasConv(r)}<td class="num">${money(r.vped)}</td><td class="num">${money(r.vfac)}</td></tr>`).join('')).join('') || '<tr><td colspan="13" class="empty">Sin negocios con estos filtros.</td></tr>'}</tbody>
         </table></div>
       </div>
 
