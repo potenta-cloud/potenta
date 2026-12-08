@@ -161,11 +161,15 @@
       const jefesR = todos.filter((a) => a.cargo === 'Asesor comercial');
       // en su propia fila el asesor comercial muestra solo lo que vendió; su meta va en el total del proceso
       const as = todos.map((a) => (a.cargo === 'Asesor comercial' ? conMeta(a, 0) : a));
-      return { nombre, as, jefes: jefesR.map((a) => a.nombre), sub: conMeta(juntar(`Total ${nombre}`, as), sum(jefesR, (a) => a.me)) };
+      // si el asesor comercial no tiene meta cargada, la meta del proceso es la suma de las de sus ATD y ATV
+      const propia = sum(jefesR, (a) => a.me), base = sum(todos.filter((a) => a.cargo !== 'Asesor comercial'), (a) => a.me);
+      return { nombre, as, jefes: jefesR.map((a) => a.nombre), sumada: !propia && base > 0, sub: conMeta(juntar(`Total ${nombre}`, as), propia || base) };
     });
     const lideresR = miembros.filter((x) => x.cargo === 'Líder').map((x) => ({ ...deAsesor(x.asesor), cargo: 'Líder' }));
     const lideres = lideresR.map((a) => conMeta(a, 0));
-    let lider = conMeta(juntar('Total equipo comercial', [...equipo.map((e) => e.sub), ...lideres]), sum(lideresR, (a) => a.me));
+    const metaLider = sum(lideresR, (a) => a.me), metaProcs = sum(equipo, (e) => e.sub.me);
+    const liderSumada = !metaLider && metaProcs > 0;
+    let lider = conMeta(juntar('Total equipo comercial', [...equipo.map((e) => e.sub), ...lideres]), metaLider || metaProcs);
     // Qué parte del equipo se muestra: admin, lector y líder todo; asesor comercial su proceso; ATD/ATV solo su fila
     let miFila = null;
     if (cargo === 'Asesor comercial') { equipo = equipo.filter((e) => e.nombre === yo.proceso); lider = null; }
@@ -290,7 +294,7 @@
         <h2>${miFila ? 'Mi aporte' : 'Por proceso'}</h2>
         <p class="muted" style="margin-top:0;font-size:.85rem">${miFila
           ? `Lo que facturaste frente a tu propia meta como <b>${esc(miFila.cargo)}</b> de ${esc(miFila.proceso || 'tu proceso')}. Todo lo que facturas suma a la meta del proceso.`
-          : 'ATD y ATV frente a su propia meta. La meta del <b>asesor comercial</b> es la meta del proceso: el total suma lo facturado por sus ATD, ATV y lo que vendió el asesor comercial, frente a esa meta. <b>Aporte</b> es qué parte de la meta del grupo cubre lo que facturó cada uno.'
+          : 'ATD y ATV frente a su propia meta. La meta del <b>asesor comercial</b> es la meta del proceso (si no tiene una cargada, se usa la suma de las metas de sus ATD y ATV): el total suma lo facturado por sus ATD, ATV y lo que vendió el asesor comercial, frente a esa meta. <b>Aporte</b> es qué parte de la meta del grupo cubre lo que facturó cada uno.'
             + (lider ? ' La meta del <b>líder comercial</b> (ST + IP) es la meta del equipo: el total suma los procesos y lo que vendió el líder, frente a esa meta.' : '')} Respeta los meses y la empresa elegidos; no depende de los filtros de región, proceso ni asesor.</p>
         ${miFila ? `<div class="kpis" style="margin-bottom:12px">
           <div class="kpi tile"><div class="label">Aporte a ${esc(miFila.proceso || 'tu proceso')}</div><div class="value" style="font-size:1.25rem">${money(miFila.fa)}</div><div class="sub">${int(facEq.filter((r) => r.asesor === miFila.nombre).length)} facturas</div></div>
@@ -309,9 +313,9 @@
             const titulo = (t) => `<tr class="proc-titulo"><td colspan="8"><b>${esc(t)}</b></td></tr>`;
             return equipo.map((e) => titulo(e.nombre)
               + e.as.map((a) => fila(a, nom(a), '', e.sub)).join('')
-              + fila(e.sub, `<b>Total ${esc(e.nombre)}</b>${e.jefes.length ? ` <span class="muted">· responde ${esc(e.jefes.join(' / '))}</span>` : ''}`, 'grupo-row', lider)).join('')
+              + fila(e.sub, `<b>Total ${esc(e.nombre)}</b>${e.jefes.length ? ` <span class="muted">· responde ${esc(e.jefes.join(' / '))}</span>` : ''}${e.sumada ? ' <span class="muted" title="El asesor comercial no tiene meta cargada: se usa la suma de las metas de sus ATD y ATV">· meta = ATD + ATV</span>' : ''}`, 'grupo-row', lider)).join('')
               + (lider ? (lideres.length ? titulo('Líder comercial') + lideres.map((a) => fila(a, nom(a), '', lider)).join('') : '')
-                + fila(lider, `<b>Total equipo comercial</b>${lideres.length ? ` <span class="muted">· responde ${esc(lideres.map((a) => a.nombre).join(' / '))}</span>` : ''}`, 'grupo-row proc-lider') : '');
+                + fila(lider, `<b>Total equipo comercial</b>${lideres.length ? ` <span class="muted">· responde ${esc(lideres.map((a) => a.nombre).join(' / '))}</span>` : ''}${liderSumada ? ' <span class="muted" title="El líder no tiene meta cargada: se usa la suma de las metas de los procesos">· meta = suma de procesos</span>' : ''}`, 'grupo-row proc-lider') : '');
           })()}</tbody>
         </table></div>
       </div>` : ''}
