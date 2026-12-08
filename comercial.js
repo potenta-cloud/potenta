@@ -134,7 +134,8 @@
     const nombresData = [...new Set([...data.facturas, ...data.metas].map((r) => r.asesor).filter(Boolean))];
     // Busca el nombre tal como viene en SAP: igual, o que contenga las palabras del nombre (p. ej. "Ma. Danila Pinargote")
     const enData = (n) => { const k = nnom(n), ws = k.split(' ').filter((w) => w.length > 2 && !w.endsWith('.'));
-      return nombresData.find((x) => nnom(x) === k) || nombresData.find((x) => ws.every((w) => nnom(x).split(' ').includes(w))) || n; };
+      const tiene = (x, pref) => ws.length > 1 && ws.every((w) => nnom(x).split(' ').some((y) => (pref ? y.startsWith(w) || w.startsWith(y) : y === w)));
+      return nombresData.find((x) => nnom(x) === k) || nombresData.find((x) => tiene(x, false)) || nombresData.find((x) => tiene(x, true)) || n; };
     const empOk = (r) => f.empresa === 'Ambas' || r.empresa === f.empresa;
     const facEq = data.facturas.filter((r) => r.anio === f.anio && ms.includes(r.mes) && empOk(r));
     const antEq = hayAnt ? data.facturas.filter((r) => delAnt(r) && empOk(r)) : [];
@@ -150,14 +151,17 @@
     const yo = window.PotentaAuth.esAsesor() ? miembros.find((x) => window.PotentaAuth.mismoNombre(x.asesor, window.PotentaAuth.sesion().asesor)) : null;
     const nomProcs = [...new Set(miembros.filter((x) => x.proceso && x.cargo !== 'Líder').map((x) => x.proceso))]
       .sort((a, b) => ((ORDEN_PROC.indexOf(a) + 1 || 99) - (ORDEN_PROC.indexOf(b) + 1 || 99)) || a.localeCompare(b, 'es'));
+    // Cada proceso suma lo de sus ATD, ATV y lo que factura su asesor comercial (con su propia meta)
+    const RANGO = { ATD: 1, ATV: 2, 'Asesor comercial': 3 };
     let equipo = nomProcs.map((nombre) => {
-      const as = miembros.filter((x) => x.proceso === nombre && (x.cargo === 'ATD' || x.cargo === 'ATV'))
-        .sort((a, b) => a.cargo.localeCompare(b.cargo) || a.asesor.localeCompare(b.asesor, 'es')).map((x) => ({ ...deAsesor(x.asesor), cargo: x.cargo }));
-      const jefes = miembros.filter((x) => x.proceso === nombre && x.cargo === 'Asesor comercial').map((x) => enData(x.asesor));
-      return { nombre, as, jefes, sub: juntar(jefes.join(' / ') || `Total ${nombre}`, as) };
+      const as = miembros.filter((x) => x.proceso === nombre && RANGO[x.cargo])
+        .sort((a, b) => RANGO[a.cargo] - RANGO[b.cargo] || a.asesor.localeCompare(b.asesor, 'es')).map((x) => ({ ...deAsesor(x.asesor), cargo: x.cargo }));
+      const jefes = as.filter((a) => a.cargo === 'Asesor comercial').map((a) => a.nombre);
+      return { nombre, as, jefes, sub: juntar(`Total ${nombre}`, as) };
     });
-    const lideres = miembros.filter((x) => x.cargo === 'Líder').map((x) => enData(x.asesor));
-    let lider = juntar(lideres.join(' / ') || 'Total equipo comercial', equipo.map((e) => e.sub));
+    // El líder: lo que factura él mismo más los procesos; su meta total es la suya (ST + IP) más la de los procesos
+    const lideres = miembros.filter((x) => x.cargo === 'Líder').map((x) => ({ ...deAsesor(x.asesor), cargo: 'Líder' }));
+    let lider = juntar('Total equipo comercial', [...equipo.map((e) => e.sub), ...lideres]);
     // Qué parte del equipo se muestra: admin, lector y líder todo; asesor comercial su proceso; ATD/ATV solo su fila
     let miFila = null;
     if (cargo === 'Asesor comercial') { equipo = equipo.filter((e) => e.nombre === yo.proceso); lider = null; }
@@ -282,24 +286,28 @@
         <h2>${miFila ? 'Mi aporte' : 'Por proceso'}</h2>
         <p class="muted" style="margin-top:0;font-size:.85rem">${miFila
           ? `Lo que facturaste frente a tu propia meta como <b>${esc(miFila.cargo)}</b> de ${esc(miFila.proceso || 'tu proceso')}. Todo lo que facturas suma a la meta del proceso.`
-          : 'Cada ATD y ATV frente a su propia meta. El <b>asesor comercial</b> responde por la suma de su proceso: su porcentaje es lo que facturaron juntos frente a la suma de sus metas.'
-            + (lider ? ' El <b>líder comercial</b> responde por la suma de todos los procesos.' : '')} Respeta los meses y la empresa elegidos; no depende de los filtros de región, proceso ni asesor.</p>
+          : 'Cada persona frente a su propia meta. El <b>total del proceso</b> suma lo facturado por sus ATD, ATV y su asesor comercial frente a la suma de sus metas. <b>Aporte</b> es qué parte de la meta del grupo cubre lo que facturó cada uno.'
+            + (lider ? ' El <b>total del equipo</b> suma los procesos y lo que factura el líder comercial, frente a todas sus metas.' : '')} Respeta los meses y la empresa elegidos; no depende de los filtros de región, proceso ni asesor.</p>
         ${miFila ? `<div class="kpis" style="margin-bottom:12px">
           <div class="kpi tile"><div class="label">Aporte a ${esc(miFila.proceso || 'tu proceso')}</div><div class="value" style="font-size:1.25rem">${money(miFila.fa)}</div><div class="sub">${int(facEq.filter((r) => r.asesor === miFila.nombre).length)} facturas</div></div>
           <div class="kpi tile"><div class="label">Mi meta</div><div class="value" style="font-size:1.25rem">${miFila.me ? money(miFila.me) : '—'}</div><div class="sub">${miFila.me ? (miFila.fa >= miFila.me ? `Superada por ${money(miFila.fa - miFila.me)}` : `Faltan ${money(miFila.me - miFila.fa)}`) : 'Sin meta cargada'}</div></div>
           <div class="kpi tile"><div class="label">Cumplimiento</div><div class="value" style="font-size:1.25rem">${pct(miFila.p)}</div><div class="sub">${enCurso && miFila.me ? `Proyección ${money(miFila.py)} · ${pct(miFila.pp)}` : miFila.me ? `<span class="badge ${estado(miFila.p)[1]}">${estado(miFila.p)[0]}</span>` : ''}</div></div>
         </div>` : ''}
         <div style="overflow-x:auto"><table class="mini proc-tabla">
-          <thead><tr><th class="nosort"></th><th class="nosort num">Facturado</th><th class="nosort num">Meta</th><th class="nosort num">Cumpl.</th>${enCurso ? '<th class="nosort num">Proyección</th>' : ''}${hayAnt ? `<th class="nosort num">vs. ${f.anio - 1}</th>` : ''}<th class="nosort">Estado</th></tr></thead>
+          <thead><tr><th class="nosort"></th><th class="nosort num">Facturado</th><th class="nosort num">Meta</th><th class="nosort num">Cumpl.</th>${miFila ? '' : '<th class="nosort num" title="Qué parte de la meta del grupo cubre lo que facturó cada uno">Aporte</th>'}${enCurso ? '<th class="nosort num">Proyección</th>' : ''}${hayAnt ? `<th class="nosort num">vs. ${f.anio - 1}</th>` : ''}<th class="nosort">Estado</th></tr></thead>
           <tbody>${(() => {
-            const fila = (r, etiqueta, cls) => { const [t, c] = estado(enCurso ? r.pp : r.p);
-              return `<tr class="${cls}"><td>${etiqueta}</td><td class="num">${money(r.fa)}</td><td class="num muted">${r.me ? money(r.me) : '—'}</td><td class="num">${pct(r.p)}</td>${enCurso ? `<td class="num">${money(r.py)}${r.me ? ` <span class="muted">· ${pct(r.pp)}</span>` : ''}</td>` : ''}${hayAnt ? `<td class="num" title="${f.anio - 1}: ${money(r.an)}">${varTxt(r.fa, r.an)}</td>` : ''}<td>${r.me ? `<span class="badge ${c}">${t}</span>` : ''}</td></tr>`; };
+            // aporte: lo facturado frente a la meta del grupo al que suma (proceso o equipo completo)
+            const fila = (r, etiqueta, cls, base) => { const [t, c] = estado(enCurso ? r.pp : r.p);
+              const ap = base?.me > 0 ? `${pct((r.fa / base.me) * 100)}` : '—';
+              return `<tr class="${cls}"><td>${etiqueta}</td><td class="num">${money(r.fa)}</td><td class="num muted">${r.me ? money(r.me) : '—'}</td><td class="num">${pct(r.p)}</td>${miFila ? '' : `<td class="num" ${base ? `title="${money(r.fa)} de ${money(base.me)}"` : ''}>${ap}</td>`}${enCurso ? `<td class="num">${money(r.py)}${r.me ? ` <span class="muted">· ${pct(r.pp)}</span>` : ''}</td>` : ''}${hayAnt ? `<td class="num" title="${f.anio - 1}: ${money(r.an)}">${varTxt(r.fa, r.an)}</td>` : ''}<td>${r.me ? `<span class="badge ${c}">${t}</span>` : ''}</td></tr>`; };
             const nom = (a) => `<span style="padding-left:14px">${esc(a.nombre)}</span> <span class="badge">${esc(a.cargo)}</span>`;
             if (miFila) return fila(miFila, nom(miFila), '');
-            return equipo.map((e) => `<tr class="proc-titulo"><td colspan="7"><b>${esc(e.nombre)}</b></td></tr>`
-              + e.as.map((a) => fila(a, nom(a), '')).join('')
-              + fila(e.sub, `<b>${esc(e.sub.nombre)}</b> <span class="muted">· ${e.jefes.length ? 'Asesor comercial' : 'Suma del proceso'}</span>`, 'grupo-row')).join('')
-              + (lider ? fila(lider, `<b>${esc(lider.nombre)}</b> <span class="muted">· ${lideres.length ? 'Líder comercial' : 'Suma de los procesos'}</span>`, 'grupo-row proc-lider') : '');
+            const titulo = (t) => `<tr class="proc-titulo"><td colspan="8"><b>${esc(t)}</b></td></tr>`;
+            return equipo.map((e) => titulo(e.nombre)
+              + e.as.map((a) => fila(a, nom(a), '', e.sub)).join('')
+              + fila(e.sub, `<b>Total ${esc(e.nombre)}</b>${e.jefes.length ? ` <span class="muted">· responde ${esc(e.jefes.join(' / '))}</span>` : ''}`, 'grupo-row', lider)).join('')
+              + (lider ? (lideres.length ? titulo('Líder comercial') + lideres.map((a) => fila(a, nom(a), '', lider)).join('') : '')
+                + fila(lider, `<b>Total equipo comercial</b>${lideres.length ? ` <span class="muted">· responde ${esc(lideres.map((a) => a.nombre).join(' / '))}</span>` : ''}`, 'grupo-row proc-lider') : '');
           })()}</tbody>
         </table></div>
       </div>` : ''}
