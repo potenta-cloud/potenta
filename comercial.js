@@ -169,6 +169,36 @@
     const grupoCard = (titulo, rows) => `<div class="card"><h2>${titulo}</h2><div style="overflow-x:auto"><table class="mini"><thead><tr><th class="nosort"></th><th class="nosort num">Facturado</th><th class="nosort num">Meta</th><th class="nosort num">Cumpl.</th>${enCurso ? '<th class="nosort num">Proyección</th>' : ''}${hayAnt ? '<th class="nosort num">vs. año ant.</th>' : ''}</tr></thead><tbody>${
       rows.map((r) => `<tr><td><b>${esc(r.g === 'Sin asignar' ? 'Sin región' : r.g)}</b></td><td class="num">${money(r.fa)}</td><td class="num muted">${r.me ? money(r.me) : '—'}</td><td class="num">${r.p == null ? '—' : enCurso ? pct(r.p) : `<span class="badge ${estado(r.p)[1]}">${pct(r.p)}</span>`}</td>${enCurso ? `<td class="num">${r.pp == null ? money(r.py) : `<span class="badge ${estado(r.pp)[1]}">${pct(r.pp)}</span>`}</td>` : ''}${hayAnt ? `<td class="num" title="Año anterior: ${money(r.an)}">${varTxt(r.fa, r.an)}</td>` : ''}</tr>`).join('')}</tbody></table></div></div>`;
 
+    // Resumen ejecutivo: lo más importante en frases, con los filtros actuales
+    const alertas = [];
+    const nivel = (p) => (p == null ? 'info' : p >= 100 ? 'ok' : p >= 80 ? 'info' : p >= 60 ? 'warn' : 'bad');
+    const pRef = enCurso ? pProy : cumpl;
+    if (meta > 0) alertas.push([nivel(pRef), enCurso
+      ? `Al ritmo actual, <b>${esc(periodoTxt)}</b> cerraría en <b>${money(proyTot)}</b>: el <b>${pct(pProy)}</b> de la meta de ${money(meta)}.${proyTot < meta ? ` Para cumplir hay que facturar <b>${money((meta - facturado) / habResta)}</b> por día hábil (quedan ${habResta}).` : ''}`
+      : `<b>${esc(periodoTxt)}</b>: se cumplió el <b>${pct(cumpl)}</b> de la meta (${money(facturado)} de ${money(meta)}).`]);
+    if (hayAnt && antTot > 0) { const x = varPct(facturado, antTot); alertas.push([x >= 0 ? 'ok' : x > -10 ? 'warn' : 'bad', `Se facturó <b>${pct(Math.abs(x))} ${x >= 0 ? 'más' : 'menos'}</b> que en el mismo periodo de ${f.anio - 1} (${money(facturado)} frente a ${money(antTot)}).`]); }
+    if (f.region === 'Todas' && !asesor) {
+      const bajas = porRegion.filter((r) => r.me > 0 && (enCurso ? r.pp : r.p) < 80);
+      bajas.forEach((r) => alertas.push([nivel(enCurso ? r.pp : r.p), `<b>${esc(r.g === 'Sin asignar' ? 'Sin región' : r.g)}</b> va en el <b>${pct(enCurso ? r.pp : r.p)}</b> de su meta${enCurso ? ' (proyección al cierre)' : ''}: ${money(enCurso ? r.py : r.fa)} de ${money(r.me)}.`]));
+      const sinReg = porRegion.find((r) => r.g === 'Sin asignar' && r.fa > 0);
+      if (sinReg) alertas.push(['warn', `Hay <b>${money(sinReg.fa)}</b> facturados por asesores sin región: no suman ni a Costa ni a Sierra. Asígnalos en Usuarios → Grupo de cada asesor.`]);
+    }
+    if (!asesor) {
+      const conMeta = asesores.filter((a) => a.me > 0);
+      const crit = conMeta.filter((a) => (enCurso ? a.pp : a.p) < 60).sort((a, b) => (enCurso ? a.pp - b.pp : a.p - b.p));
+      if (crit.length) alertas.push(['bad', `<b>${crit.length} ${crit.length === 1 ? 'asesor' : 'asesores'} en estado crítico</b> (menos del 60% de la meta${enCurso ? ' en la proyección' : ''}): ${crit.slice(0, 5).map((a) => `${esc(a.asesor)} (${pct(enCurso ? a.pp : a.p)})`).join(', ')}${crit.length > 5 ? ` y ${crit.length - 5} más` : ''}.`]);
+      else if (conMeta.length) alertas.push(['ok', 'Ningún asesor está en estado crítico.']);
+      if (hayAnt) {
+        const caidas = asesores.filter((a) => a.an > 0 && a.fa < a.an).sort((a, b) => (a.fa - a.an) - (b.fa - b.an));
+        if (caidas.length) alertas.push(['warn', `Mayor caída frente a ${f.anio - 1}: ${caidas.slice(0, 3).map((a) => `<b>${esc(a.asesor)}</b> (${money(a.fa - a.an)}, ${pct(varPct(a.fa, a.an))})`).join(', ')}.`]);
+      }
+    }
+    const hs = window.PotentaAuth.esAdmin() && window.resumenHubspot ? window.resumenHubspot(data, { region: f.region, asesor: f.asesor }) : null;
+    if (hs && hs.abiertos) {
+      alertas.push(['info', `HubSpot: <b>${int(hs.abiertos)}</b> negocios abiertos por ${money(hs.v)}; por la tasa histórica se esperan unos <b>${money(hs.esp)}</b> en pedidos. <a href="#hubspot">Ver pronóstico</a>`]);
+      if (hs.est) alertas.push([hs.vEst > hs.v * 0.3 ? 'bad' : 'warn', `<b>${int(hs.est)} negocios estancados</b> más de 60 días por <b>${money(hs.vEst)}</b> (${pct(hs.vEst / hs.v * 100)} del valor abierto). <a href="#hubspot">Ver la lista</a>`]);
+    }
+
     const corte = new Date((data.corte || data.facturas.reduce((m, r) => (r.fecha > m ? r.fecha : m), '')) + 'T12:00').toLocaleDateString('es-EC', { day: 'numeric', month: 'long', year: 'numeric' });
     root.innerHTML = `
       <div class="print-head">
@@ -177,8 +207,9 @@
         <div class="ph-meta">Generado el ${esc(new Date().toLocaleDateString('es-EC', { day: 'numeric', month: 'long', year: 'numeric' }))}<br>Datos SAP hasta el ${esc(corte)}</div>
       </div>
       <div class="page-head"><h1>${asesor ? `Mis ventas · ${esc(window.PotentaAuth.sesion().asesor)}` : 'Dashboard comercial'}</h1>
-        <span class="muted head-actions" style="font-size:.85rem"><span class="no-print">Datos SAP hasta el ${esc(corte)}</span> <button class="small-btn" id="c-pdf" title="Descargar este informe en PDF con los filtros actuales">⬇ Descargar PDF</button>${window.PotentaAuth.esAdmin() ? '<a class="small-btn" href="#importar" title="Subir un Excel nuevo de SAP">⬆ Actualizar desde Excel</a>' : ''}</span>
+        <span class="muted head-actions" style="font-size:.85rem"><span class="no-print">Datos SAP hasta el ${esc(corte)}</span> <button class="small-btn" id="c-pdf" title="Descargar este informe en PDF con los filtros actuales">⬇ Descargar PDF</button> <button class="small-btn" id="c-xls" title="Descargar todas las tablas de esta pantalla en Excel, con los filtros actuales">⬇ Excel</button>${window.PotentaAuth.esAdmin() ? '<a class="small-btn" href="#importar" title="Subir un Excel nuevo de SAP">⬆ Actualizar desde Excel</a>' : ''}</span>
       </div>
+      ${alertas.length ? `<div class="card resumen" style="margin-bottom:16px"><h2>Resumen ejecutivo</h2><ul class="alertas">${alertas.map(([n, t]) => `<li class="${n}">${t}</li>`).join('')}</ul></div>` : ''}
       <p class="print-filtros"><b>Periodo:</b> ${esc(periodoTxt)} · <b>Región:</b> ${esc(f.region === 'Sin asignar' ? 'Sin región' : f.region)} · <b>Empresa:</b> ${esc(f.empresa === 'Ambas' ? 'ST e IP' : f.empresa)} · <b>Proceso:</b> ${esc(f.proceso)} · <b>Asesor:</b> ${esc(f.asesor || 'Todos')}</p>
 
       <div class="card filtros">
@@ -298,6 +329,9 @@
     $('#c-orden', root).onchange = (e) => { f.orden = e.target.value; rerender(); };
     $('#c-mvista', root).onchange = (e) => { f.marcaVista = e.target.value; rerender(); };
     $('#c-pdf', root).onclick = descargarPDF;
+    $('#c-xls', root).onclick = () => window.PotentaExcel.desdePantalla(root, `Informe comercial Potenta - ${periodoTxt}`,
+      [`Informe comercial · descargado el ${new Date().toLocaleString('es-EC')}`, `Datos SAP hasta el ${corte}`, (root.querySelector('.print-filtros') || {}).textContent || '',
+        ...alertas.map(([, t]) => t.replace(/<[^>]+>/g, '').replace(/\s*Ver (pronóstico|la lista)$/, ''))]);
     $('#c-reset', root).onclick = () => { Object.assign(f, { meses: [], region: 'Todas', empresa: 'Ambas', proceso: 'Todos', asesor: '' }); rerender(); };
   }
 

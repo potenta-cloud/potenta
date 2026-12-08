@@ -33,6 +33,50 @@
     const filasG = [...nombres].map(([k, n]) => ({ n, region: asignados.get(k) || deDatos.get(k) || 'Sin asignar', aqui: asignados.has(k) }))
       .sort((a, b) => (b.region === 'Sin asignar') - (a.region === 'Sin asignar') || a.n.localeCompare(b.n, 'es'));
     const faltan = filasG.filter((x) => x.region === 'Sin asignar').length;
+    // Calidad de datos: revisiones que afectan a los números de Comercial y HubSpot
+    const money = (n) => new Intl.NumberFormat('es-EC', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(Number(n) || 0);
+    const int = (n) => new Intl.NumberFormat('es-EC').format(Math.round(Number(n) || 0));
+    const lista = (xs, n = 6) => (xs.length ? xs.slice(0, n).map(esc).join(', ') + (xs.length > n ? ` y ${xs.length - n} más` : '') : '');
+    const unicos = (xs) => [...new Set(xs.filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+    const val = (rs) => rs.reduce((x, r) => x + (r.valor || 0), 0);
+    const hoy = new Date(), hoyIso = hoy.toISOString().slice(0, 10);
+    const diasDesde = (iso) => (iso ? (Date.parse(hoyIso) - Date.parse(String(iso).slice(0, 10))) / 864e5 : 0);
+    const fac = d.facturas || [], cot = d.cotizaciones || [], neg = d.negocios || [], met = d.metas || [];
+    const anioAct = fac.length ? Math.max(...fac.map((r) => r.anio)) : null;
+    const facAct = fac.filter((r) => r.anio === anioAct);
+    const conMeta = new Set(met.filter((x) => x.meta > 0).map((x) => nn(x.asesor)));
+    const vendieron = new Set(facAct.map((r) => nn(r.asesor)));
+    const sapNombres = new Set([...fac, ...met, ...(d.procesos || []), ...(d.grupos || [])].map((r) => nn(r.asesor)));
+    const sinMeta = unicos(facAct.filter((r) => r.asesor && !conMeta.has(nn(r.asesor))).map((r) => r.asesor));
+    const metaSinVenta = unicos(met.filter((x) => x.meta > 0 && !vendieron.has(nn(x.asesor))).map((x) => x.asesor));
+    const facNeg = fac.filter((r) => !(r.valor > 0));
+    const facSin = fac.filter((r) => !r.asesor || !r.cliente);
+    const cotViejas = cot.filter((r) => r.resultado === 'Abierta' && diasDesde(r.fecha) > 90);
+    const ABIERTAS = ['P', 'D', 'C', 'S', 'N'];
+    const negAb = neg.filter((r) => ABIERTAS.includes(r.etapa));
+    const propNoSap = unicos(neg.filter((r) => r.propietario && !sapNombres.has(nn(r.propietario))).map((r) => r.propietario));
+    const negSinValor = negAb.filter((r) => !(r.valor > 0));
+    const negSinProp = neg.filter((r) => !r.propietario);
+    const negSinFecha = neg.filter((r) => (r.etapa === 'W' && !r.fped) || (r.etapa === 'F' && !r.ffac && !r.fped));
+    const negViejos = negAb.filter((r) => diasDesde(r.creado) > 365);
+    const horasSync = d.generado ? (Date.now() - Date.parse(d.generado)) / 36e5 : null;
+    const revisiones = [
+      ['Última actualización de los datos', horasSync == null ? null : horasSync > 24 ? 'warn' : 'ok', '', '', d.generado ? `${new Date(d.generado).toLocaleString('es-EC', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}${horasSync > 24 ? ' · hace más de un día: revisa que el sincronizador esté corriendo en la PC' : ''}` : 'Sin fecha'],
+      ['Asesores sin región (Costa / Sierra)', faltan ? 'warn' : 'ok', faltan, '', faltan ? `${lista(filasG.filter((x) => x.region === 'Sin asignar').map((x) => x.n))}. Sus ventas y negocios no suman a Costa ni a Sierra. Asígnalos abajo.` : ''],
+      [`Asesores con ventas en ${anioAct ?? ''} sin meta`, sinMeta.length ? 'warn' : 'ok', sinMeta.length, val(facAct.filter((r) => sinMeta.includes(r.asesor))), sinMeta.length ? `${lista(sinMeta)}. No aparecen en el cumplimiento: carga su meta en Actualizar datos → Metas.` : ''],
+      [`Metas de asesores sin ventas en ${anioAct ?? ''}`, metaSinVenta.length ? 'warn' : 'ok', metaSinVenta.length, '', metaSinVenta.length ? `${lista(metaSinVenta)}. Si ya no trabajan aquí, quita su meta: infla la meta total.` : ''],
+      ['Facturas con valor cero o negativo', facNeg.length ? 'info' : 'ok', facNeg.length, val(facNeg), facNeg.length ? 'Pueden ser notas de crédito o anulaciones; ya restan en los totales.' : ''],
+      ['Facturas sin asesor o sin cliente', facSin.length ? 'warn' : 'ok', facSin.length, val(facSin), facSin.length ? 'Corrige el vendedor o el cliente en SAP.' : ''],
+      ['Cotizaciones abiertas con más de 90 días', cotViejas.length ? 'warn' : 'ok', cotViejas.length, val(cotViejas), cotViejas.length ? `Bajan la conversión y casi seguro están perdidas: ciérralas en SAP. Asesores: ${lista(unicos(cotViejas.map((r) => r.asesor)), 5)}.` : ''],
+    ];
+    if (neg.length) revisiones.push(
+      ['Propietarios de HubSpot que no están en SAP', propNoSap.length ? 'warn' : 'ok', propNoSap.length, '', propNoSap.length ? `${lista(propNoSap)}. Revisa que el nombre sea igual en los dos sistemas o asígnales región abajo.` : ''],
+      ['Negocios abiertos sin valor', negSinValor.length ? 'warn' : 'ok', negSinValor.length, '', negSinValor.length ? `No suman en el pronóstico. Asesores: ${lista(unicos(negSinValor.map((r) => r.propietario)), 5)}.` : ''],
+      ['Negocios sin propietario', negSinProp.length ? 'warn' : 'ok', negSinProp.length, val(negSinProp), negSinProp.length ? 'Asígnales un propietario en HubSpot.' : ''],
+      ['Negocios en Pedido o Facturación sin fecha', negSinFecha.length ? 'info' : 'ok', negSinFecha.length, val(negSinFecha), negSinFecha.length ? 'Se movieron de etapa antes de que HubSpot guardara la fecha; no cuentan en el mes a mes ni en el ciclo de venta.' : ''],
+      ['Negocios abiertos creados hace más de un año', negViejos.length ? 'warn' : 'ok', negViejos.length, val(negViejos), negViejos.length ? `Inflan el pronóstico: ciérralos o dalos por perdidos. Asesores: ${lista(unicos(negViejos.map((r) => r.propietario)), 5)}.` : ''],
+    );
+    const nRev = revisiones.filter((r) => r[1] === 'warn').length;
     const optsAsesor = (sel) => `<option value="">Elige el asesor de SAP…</option>${asesores.map((x) => `<option ${x === sel ? 'selected' : ''}>${esc(x)}</option>`).join('')}`;
     root.innerHTML = `
       <div class="page-head"><h1>Usuarios</h1><span class="muted">${cs.length} con acceso</span></div>
@@ -49,6 +93,16 @@
           </tr>`).join('')}</tbody>
         </table></div>
         <p class="muted" style="font-size:.85rem;margin:10px 0 0"><b>Administrador:</b> ve todo, actualiza datos y gestiona usuarios. <b>Lector:</b> consulta todo. <b>Asesor:</b> solo ve sus propias ventas, metas, cotizaciones y clientes; sus datos van cifrados aparte, así que no puede ver los de los demás.</p>
+      </div>
+
+      <div class="card" style="margin-bottom:16px" id="u-calidad">
+        <div class="card-head"><h2>Calidad de datos</h2>${nRev ? `<span class="badge warn">${nRev} por revisar</span>` : '<span class="badge ok">Todo en orden</span>'}</div>
+        <p class="muted" style="margin-top:0;font-size:.85rem">Revisiones automáticas sobre los datos de SAP y HubSpot. Lo que sale en amarillo hace que algún número de Comercial o HubSpot no sea exacto.</p>
+        <div class="table-wrap flat"><table>
+          <thead><tr><th class="nosort">Revisión</th><th class="nosort">Estado</th><th class="nosort num">Cantidad</th><th class="nosort num">Valor</th><th class="nosort">Detalle</th></tr></thead>
+          <tbody>${revisiones.map(([t, n, c, v, det]) => `<tr><td><b>${esc(t)}</b></td><td>${n ? `<span class="badge ${n}">${n === 'ok' ? 'Bien' : n === 'warn' ? 'Revisar' : 'Info'}</span>` : ''}</td>
+            <td class="num">${c === '' ? '' : int(c)}</td><td class="num">${v === '' ? '' : money(v)}</td><td class="wrap" style="font-size:.85rem;white-space:normal;min-width:260px">${det}</td></tr>`).join('')}</tbody>
+        </table></div>
       </div>
 
       <div class="card" style="margin-bottom:16px" id="u-grupos">
