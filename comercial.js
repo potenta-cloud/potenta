@@ -151,17 +151,21 @@
     const yo = window.PotentaAuth.esAsesor() ? miembros.find((x) => window.PotentaAuth.mismoNombre(x.asesor, window.PotentaAuth.sesion().asesor)) : null;
     const nomProcs = [...new Set(miembros.filter((x) => x.proceso && x.cargo !== 'Líder').map((x) => x.proceso))]
       .sort((a, b) => ((ORDEN_PROC.indexOf(a) + 1 || 99) - (ORDEN_PROC.indexOf(b) + 1 || 99)) || a.localeCompare(b, 'es'));
-    // Cada proceso suma lo de sus ATD, ATV y lo que factura su asesor comercial (con su propia meta)
+    // La meta del asesor comercial es la meta de su proceso y la del líder (ST + IP) la de todo el equipo: no se suman
+    // las metas de los demás. El total suma lo facturado por ATD + ATV + lo que vendió el asesor comercial (o el líder)
+    const conMeta = (r, me) => ({ ...r, me, p: me > 0 ? (r.fa / me) * 100 : null, pp: me > 0 ? (r.py / me) * 100 : null });
     const RANGO = { ATD: 1, ATV: 2, 'Asesor comercial': 3 };
     let equipo = nomProcs.map((nombre) => {
-      const as = miembros.filter((x) => x.proceso === nombre && RANGO[x.cargo])
+      const todos = miembros.filter((x) => x.proceso === nombre && RANGO[x.cargo])
         .sort((a, b) => RANGO[a.cargo] - RANGO[b.cargo] || a.asesor.localeCompare(b.asesor, 'es')).map((x) => ({ ...deAsesor(x.asesor), cargo: x.cargo }));
-      const jefes = as.filter((a) => a.cargo === 'Asesor comercial').map((a) => a.nombre);
-      return { nombre, as, jefes, sub: juntar(`Total ${nombre}`, as) };
+      const jefesR = todos.filter((a) => a.cargo === 'Asesor comercial');
+      // en su propia fila el asesor comercial muestra solo lo que vendió; su meta va en el total del proceso
+      const as = todos.map((a) => (a.cargo === 'Asesor comercial' ? conMeta(a, 0) : a));
+      return { nombre, as, jefes: jefesR.map((a) => a.nombre), sub: conMeta(juntar(`Total ${nombre}`, as), sum(jefesR, (a) => a.me)) };
     });
-    // El líder: lo que factura él mismo más los procesos; su meta total es la suya (ST + IP) más la de los procesos
-    const lideres = miembros.filter((x) => x.cargo === 'Líder').map((x) => ({ ...deAsesor(x.asesor), cargo: 'Líder' }));
-    let lider = juntar('Total equipo comercial', [...equipo.map((e) => e.sub), ...lideres]);
+    const lideresR = miembros.filter((x) => x.cargo === 'Líder').map((x) => ({ ...deAsesor(x.asesor), cargo: 'Líder' }));
+    const lideres = lideresR.map((a) => conMeta(a, 0));
+    let lider = conMeta(juntar('Total equipo comercial', [...equipo.map((e) => e.sub), ...lideres]), sum(lideresR, (a) => a.me));
     // Qué parte del equipo se muestra: admin, lector y líder todo; asesor comercial su proceso; ATD/ATV solo su fila
     let miFila = null;
     if (cargo === 'Asesor comercial') { equipo = equipo.filter((e) => e.nombre === yo.proceso); lider = null; }
@@ -286,8 +290,8 @@
         <h2>${miFila ? 'Mi aporte' : 'Por proceso'}</h2>
         <p class="muted" style="margin-top:0;font-size:.85rem">${miFila
           ? `Lo que facturaste frente a tu propia meta como <b>${esc(miFila.cargo)}</b> de ${esc(miFila.proceso || 'tu proceso')}. Todo lo que facturas suma a la meta del proceso.`
-          : 'Cada persona frente a su propia meta. El <b>total del proceso</b> suma lo facturado por sus ATD, ATV y su asesor comercial frente a la suma de sus metas. <b>Aporte</b> es qué parte de la meta del grupo cubre lo que facturó cada uno.'
-            + (lider ? ' El <b>total del equipo</b> suma los procesos y lo que factura el líder comercial, frente a todas sus metas.' : '')} Respeta los meses y la empresa elegidos; no depende de los filtros de región, proceso ni asesor.</p>
+          : 'ATD y ATV frente a su propia meta. La meta del <b>asesor comercial</b> es la meta del proceso: el total suma lo facturado por sus ATD, ATV y lo que vendió el asesor comercial, frente a esa meta. <b>Aporte</b> es qué parte de la meta del grupo cubre lo que facturó cada uno.'
+            + (lider ? ' La meta del <b>líder comercial</b> (ST + IP) es la meta del equipo: el total suma los procesos y lo que vendió el líder, frente a esa meta.' : '')} Respeta los meses y la empresa elegidos; no depende de los filtros de región, proceso ni asesor.</p>
         ${miFila ? `<div class="kpis" style="margin-bottom:12px">
           <div class="kpi tile"><div class="label">Aporte a ${esc(miFila.proceso || 'tu proceso')}</div><div class="value" style="font-size:1.25rem">${money(miFila.fa)}</div><div class="sub">${int(facEq.filter((r) => r.asesor === miFila.nombre).length)} facturas</div></div>
           <div class="kpi tile"><div class="label">Mi meta</div><div class="value" style="font-size:1.25rem">${miFila.me ? money(miFila.me) : '—'}</div><div class="sub">${miFila.me ? (miFila.fa >= miFila.me ? `Superada por ${money(miFila.fa - miFila.me)}` : `Faltan ${money(miFila.me - miFila.fa)}`) : 'Sin meta cargada'}</div></div>
