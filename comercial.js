@@ -12,14 +12,9 @@
   const MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
   const MESES_L = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
   const PROCS = ['Instrumentación', 'Automatización', 'Líder comercial'];
-  // Equipo comercial por proceso: asesores, subjefe (responde por la suma de sus asesores) y líder (responde por los dos procesos)
-  const EQUIPO = {
-    procesos: [
-      { nombre: 'Automatización', asesores: ['Andre Fonseca', 'Ricardo Carranza'], subjefe: 'Ivette Osorio' },
-      { nombre: 'Instrumentación', asesores: ['Cristina Tigrero', 'Steven Tigrero'], subjefe: 'Andrea Sanchez' },
-    ],
-    lider: 'Ma. Danila Pinargote',
-  };
+  // Equipo comercial (se edita en Actualizar datos): ATD y ATV por proceso, el asesor comercial responde por la
+  // suma de su proceso y el líder por la de todos los procesos
+  const ORDEN_PROC = ['Automatización', 'Instrumentación'];
   const GRUPOS = [['Costa', 'Costa'], ['Sierra', 'Sierra'], ['Sin asignar', 'Sin región']];
   // Lista de asesores separada por grupo: Costa, Sierra y los que aún no tienen región
   const opcionesPorGrupo = (nombres, regionDe, sel) => GRUPOS.map(([g, label]) => {
@@ -50,7 +45,10 @@
     data = window.PotentaAuth.datos();
     if (!data) { root.innerHTML = '<p class="muted">Inicia sesión para ver el dashboard.</p>'; return; }
     if (!data.facturas.length) { root.innerHTML = '<div class="page-head"><h1>Dashboard comercial</h1></div><div class="card"><p class="muted" style="margin:0">Todavía no hay ventas registradas a tu nombre en los datos de SAP.</p></div>'; return; }
-    const asesor = window.PotentaAuth.esAsesor();
+    // Asesor comercial y líder ven a su equipo (su porción ya trae solo esas filas); ATD, ATV y demás asesores, solo lo suyo
+    const cargo = window.PotentaAuth.esAsesor() ? window.PotentaAuth.cargo() : '';
+    const deEquipo = cargo === 'Líder' || cargo === 'Asesor comercial';
+    const asesor = window.PotentaAuth.esAsesor() && !deEquipo;
     // Datos nuevos (sincronizador o Excel): se mantienen los filtros si el año elegido sigue existiendo
     if (data !== ultimos) { ultimos = data; if (!data.facturas.some((r) => r.anio === f.anio)) { f.anio = null; f.meses = []; } }
     if (f.anio == null) f.anio = Math.max(...data.facturas.map((r) => r.anio));
@@ -148,8 +146,22 @@
     };
     const juntar = (nombre, rows) => { const fa = sum(rows, (r) => r.fa), me = sum(rows, (r) => r.me), py = sum(rows, (r) => r.py), an = sum(rows, (r) => r.an);
       return { nombre, fa, me, py, an, p: me > 0 ? (fa / me) * 100 : null, pp: me > 0 ? (py / me) * 100 : null }; };
-    const equipo = EQUIPO.procesos.map((pr) => { const as = pr.asesores.map(deAsesor); return { ...pr, as, sub: juntar(enData(pr.subjefe), as) }; });
-    const lider = juntar(enData(EQUIPO.lider), equipo.map((e) => e.sub));
+    const miembros = window.PotentaAuth.equipoDe(data);
+    const yo = window.PotentaAuth.esAsesor() ? miembros.find((x) => window.PotentaAuth.mismoNombre(x.asesor, window.PotentaAuth.sesion().asesor)) : null;
+    const nomProcs = [...new Set(miembros.filter((x) => x.proceso && x.cargo !== 'Líder').map((x) => x.proceso))]
+      .sort((a, b) => ((ORDEN_PROC.indexOf(a) + 1 || 99) - (ORDEN_PROC.indexOf(b) + 1 || 99)) || a.localeCompare(b, 'es'));
+    let equipo = nomProcs.map((nombre) => {
+      const as = miembros.filter((x) => x.proceso === nombre && (x.cargo === 'ATD' || x.cargo === 'ATV'))
+        .sort((a, b) => a.cargo.localeCompare(b.cargo) || a.asesor.localeCompare(b.asesor, 'es')).map((x) => ({ ...deAsesor(x.asesor), cargo: x.cargo }));
+      const jefes = miembros.filter((x) => x.proceso === nombre && x.cargo === 'Asesor comercial').map((x) => enData(x.asesor));
+      return { nombre, as, jefes, sub: juntar(jefes.join(' / ') || `Total ${nombre}`, as) };
+    });
+    const lideres = miembros.filter((x) => x.cargo === 'Líder').map((x) => enData(x.asesor));
+    let lider = juntar(lideres.join(' / ') || 'Total equipo comercial', equipo.map((e) => e.sub));
+    // Qué parte del equipo se muestra: admin, lector y líder todo; asesor comercial su proceso; ATD/ATV solo su fila
+    let miFila = null;
+    if (cargo === 'Asesor comercial') { equipo = equipo.filter((e) => e.nombre === yo.proceso); lider = null; }
+    else if (asesor) { equipo = []; lider = null; if (yo && (yo.cargo === 'ATD' || yo.cargo === 'ATV')) miFila = { ...deAsesor(yo.asesor), cargo: yo.cargo, proceso: yo.proceso }; }
 
     // Cotizaciones
     const cot = data.cotizaciones.filter((r) => r.anio === f.anio && ms.includes(r.mes) && pasa(r));
@@ -227,7 +239,7 @@
         <div><div class="ph-name">POTENTA</div><div class="ph-sub">Informe comercial</div></div>
         <div class="ph-meta">Generado el ${esc(new Date().toLocaleDateString('es-EC', { day: 'numeric', month: 'long', year: 'numeric' }))}<br>Datos SAP hasta el ${esc(corte)}</div>
       </div>
-      <div class="page-head"><h1>${asesor ? `Mis ventas · ${esc(window.PotentaAuth.sesion().asesor)}` : 'Dashboard comercial'}</h1>
+      <div class="page-head"><h1>${asesor ? `Mis ventas · ${esc(window.PotentaAuth.sesion().asesor)}` : deEquipo ? `Mi equipo · ${esc(cargo === 'Líder' ? 'Líder comercial' : `Asesor comercial ${yo.proceso}`)}` : 'Dashboard comercial'}</h1>
         <span class="muted head-actions" style="font-size:.85rem"><span class="no-print">Datos SAP hasta el ${esc(corte)}</span> <button class="small-btn" id="c-pdf" title="Descargar este informe en PDF con los filtros actuales">⬇ Descargar PDF</button> <button class="small-btn" id="c-xls" title="Descargar todas las tablas de esta pantalla en Excel, con los filtros actuales">⬇ Excel</button>${window.PotentaAuth.esAdmin() ? '<a class="small-btn" href="#importar" title="Subir un Excel nuevo de SAP">⬆ Actualizar desde Excel</a>' : ''}</span>
       </div>
       ${alertas.length ? `<div class="card resumen ${resumenMin ? 'min' : ''}" style="margin-bottom:16px">
@@ -266,21 +278,31 @@
 
       <div class="grid-2">${grupoCard('Por empresa', porEmpresa)}${grupoCard('Por región', porRegion)}</div>
 
-      <div class="card" style="margin-bottom:16px">
-        <h2>Por proceso</h2>
-        <p class="muted" style="margin-top:0;font-size:.85rem">Cada asesor frente a su propia meta. El <b>subjefe</b> responde por la suma de sus asesores: su porcentaje es lo que facturaron juntos frente a la suma de sus metas. La <b>líder comercial</b> responde por la suma de los dos procesos. Respeta los meses y la empresa elegidos; no depende de los filtros de región, proceso ni asesor.</p>
+      ${equipo.length || miFila ? `<div class="card" style="margin-bottom:16px">
+        <h2>${miFila ? 'Mi aporte' : 'Por proceso'}</h2>
+        <p class="muted" style="margin-top:0;font-size:.85rem">${miFila
+          ? `Lo que facturaste frente a tu propia meta como <b>${esc(miFila.cargo)}</b> de ${esc(miFila.proceso || 'tu proceso')}. Todo lo que facturas suma a la meta del proceso.`
+          : 'Cada ATD y ATV frente a su propia meta. El <b>asesor comercial</b> responde por la suma de su proceso: su porcentaje es lo que facturaron juntos frente a la suma de sus metas.'
+            + (lider ? ' El <b>líder comercial</b> responde por la suma de todos los procesos.' : '')} Respeta los meses y la empresa elegidos; no depende de los filtros de región, proceso ni asesor.</p>
+        ${miFila ? `<div class="kpis" style="margin-bottom:12px">
+          <div class="kpi tile"><div class="label">Aporte a ${esc(miFila.proceso || 'tu proceso')}</div><div class="value" style="font-size:1.25rem">${money(miFila.fa)}</div><div class="sub">${int(facEq.filter((r) => r.asesor === miFila.nombre).length)} facturas</div></div>
+          <div class="kpi tile"><div class="label">Mi meta</div><div class="value" style="font-size:1.25rem">${miFila.me ? money(miFila.me) : '—'}</div><div class="sub">${miFila.me ? (miFila.fa >= miFila.me ? `Superada por ${money(miFila.fa - miFila.me)}` : `Faltan ${money(miFila.me - miFila.fa)}`) : 'Sin meta cargada'}</div></div>
+          <div class="kpi tile"><div class="label">Cumplimiento</div><div class="value" style="font-size:1.25rem">${pct(miFila.p)}</div><div class="sub">${enCurso && miFila.me ? `Proyección ${money(miFila.py)} · ${pct(miFila.pp)}` : miFila.me ? `<span class="badge ${estado(miFila.p)[1]}">${estado(miFila.p)[0]}</span>` : ''}</div></div>
+        </div>` : ''}
         <div style="overflow-x:auto"><table class="mini proc-tabla">
           <thead><tr><th class="nosort"></th><th class="nosort num">Facturado</th><th class="nosort num">Meta</th><th class="nosort num">Cumpl.</th>${enCurso ? '<th class="nosort num">Proyección</th>' : ''}${hayAnt ? `<th class="nosort num">vs. ${f.anio - 1}</th>` : ''}<th class="nosort">Estado</th></tr></thead>
           <tbody>${(() => {
             const fila = (r, etiqueta, cls) => { const [t, c] = estado(enCurso ? r.pp : r.p);
               return `<tr class="${cls}"><td>${etiqueta}</td><td class="num">${money(r.fa)}</td><td class="num muted">${r.me ? money(r.me) : '—'}</td><td class="num">${pct(r.p)}</td>${enCurso ? `<td class="num">${money(r.py)}${r.me ? ` <span class="muted">· ${pct(r.pp)}</span>` : ''}</td>` : ''}${hayAnt ? `<td class="num" title="${f.anio - 1}: ${money(r.an)}">${varTxt(r.fa, r.an)}</td>` : ''}<td>${r.me ? `<span class="badge ${c}">${t}</span>` : ''}</td></tr>`; };
+            const nom = (a) => `<span style="padding-left:14px">${esc(a.nombre)}</span> <span class="badge">${esc(a.cargo)}</span>`;
+            if (miFila) return fila(miFila, nom(miFila), '');
             return equipo.map((e) => `<tr class="proc-titulo"><td colspan="7"><b>${esc(e.nombre)}</b></td></tr>`
-              + e.as.map((a) => fila(a, `<span style="padding-left:14px">${esc(a.nombre)}</span>`, '')).join('')
-              + fila(e.sub, `<b>${esc(e.sub.nombre)}</b> <span class="muted">· Subjefe ${esc(e.nombre)}</span>`, 'grupo-row')).join('')
-              + fila(lider, `<b>${esc(lider.nombre)}</b> <span class="muted">· Líder comercial</span>`, 'grupo-row proc-lider');
+              + e.as.map((a) => fila(a, nom(a), '')).join('')
+              + fila(e.sub, `<b>${esc(e.sub.nombre)}</b> <span class="muted">· ${e.jefes.length ? 'Asesor comercial' : 'Suma del proceso'}</span>`, 'grupo-row')).join('')
+              + (lider ? fila(lider, `<b>${esc(lider.nombre)}</b> <span class="muted">· ${lideres.length ? 'Líder comercial' : 'Suma de los procesos'}</span>`, 'grupo-row proc-lider') : '');
           })()}</tbody>
         </table></div>
-      </div>
+      </div>` : ''}
 
       <div class="card" style="margin-bottom:16px">
         <h2>Ventas por cartera</h2>
