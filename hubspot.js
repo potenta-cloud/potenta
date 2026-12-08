@@ -49,6 +49,19 @@
   const cabConv = `<th class="nosort num">Pedido</th><th class="nosort num">% Pedido</th><th class="nosort num">Facturación</th><th class="nosort num">% Fact.</th>
     <th class="nosort num">Perdidos</th><th class="nosort num">Abiertos</th><th class="nosort" style="min-width:110px"></th>`;
 
+  // Pronóstico: de los negocios que pasaron por una etapa y ya se definieron, cuántos llegaron a Pedido
+  const ganado = (r) => r.etapa === 'W' || r.etapa === 'F';
+  const tasaDe = (rows, e) => { const res = rows.filter((r) => paso(r, e) && (ganado(r) || r.etapa === 'L')); return { n: res.length, t: res.length ? res.filter(ganado).length / res.length : null }; };
+  const MIN_HIST = 10; // con menos casos definidos se usa la tasa de toda la empresa
+  const tasasPara = (rows, todos) => Object.fromEntries(ABIERTAS.map((e) => { const loc = tasaDe(rows, e); return [e, loc.n >= MIN_HIST ? { ...loc, gen: false } : { ...tasaDe(todos, e), gen: true }]; }));
+  const desdeDe = (r) => (r.etapa === 'S' && r.fseg ? r.fseg : r.creado);
+  const mapaRegiones = (data) => {
+    const m = new Map();
+    [...(data.facturas || []), ...(data.cotizaciones || []), ...(data.metas || []), ...(data.grupos || [])]
+      .forEach((r) => { if (r.asesor && r.region && r.region !== 'Sin asignar') m.set(norm(r.asesor), r.region); });
+    return m;
+  };
+
   const f = { grupo: 'Todos', anio: null, meses: [], prop: '', coprop: '', etapa: '', orden: 'n', todosDet: false, umbral: 60 };
   let ultimos = null;
 
@@ -60,9 +73,7 @@
       return;
     }
     // Grupo (Costa / Sierra) de cada asesor: el mismo que tiene en SAP
-    const regiones = new Map();
-    [...(data.facturas || []), ...(data.cotizaciones || []), ...(data.metas || []), ...(data.grupos || [])]
-      .forEach((r) => { if (r.asesor && r.region && r.region !== 'Sin asignar') regiones.set(norm(r.asesor), r.region); });
+    const regiones = mapaRegiones(data);
     const grupoDe = (r) => regiones.get(norm(r.propietario)) || 'Sin asignar';
     const grupoNombre = (g) => (g === 'Sin asignar' ? 'Sin región' : g);
     // Lista de asesores separada por grupo: Costa, Sierra y los que aún no tienen región
@@ -144,10 +155,7 @@
 
     // Pronóstico: negocios abiertos hoy × tasa histórica de su etapa (de los que ya se definieron, cuántos llegaron a Pedido)
     // Los abiertos no dependen del año de creación: se usan grupo, asesor y copropietario.
-    const ganado = (r) => r.etapa === 'W' || r.etapa === 'F';
-    const tasaDe = (rows, e) => { const res = rows.filter((r) => paso(r, e) && (ganado(r) || r.etapa === 'L')); return { n: res.length, t: res.length ? res.filter(ganado).length / res.length : null }; };
-    const MIN_HIST = 10; // con menos casos definidos se usa la tasa de toda la empresa
-    const tasas = Object.fromEntries(ABIERTAS.map((e) => { const loc = tasaDe(sinPeriodo, e); return [e, loc.n >= MIN_HIST ? { ...loc, gen: false } : { ...tasaDe(todos, e), gen: true }]; }));
+    const tasas = tasasPara(sinPeriodo, todos);
     const abiertosHoy = sinPeriodo.filter((r) => ABIERTAS.includes(r.etapa));
     const esperado = (r) => (r.valor || 0) * (tasas[r.etapa].t || 0);
     const pron = ABIERTAS.map((e) => { const rs = abiertosHoy.filter((r) => r.etapa === e); return { e, t: tasas[e].t, n: rs.length, v: rs.reduce((x, r) => x + (r.valor || 0), 0), esp: rs.reduce((x, r) => x + esperado(r), 0) }; });
@@ -161,8 +169,7 @@
       .sort((a, b) => b.esp - a.esp);
     const bloquesPron = GRUPOS.map((g) => { const xs = pronAs.filter((r) => r.g === g); return { g, xs, n: xs.reduce((x, r) => x + r.n, 0), v: xs.reduce((x, r) => x + r.v, 0), esp: xs.reduce((x, r) => x + r.esp, 0) }; }).filter((b) => b.xs.length);
     // Estancados: abiertos sin avanzar más días que el umbral (desde que entraron a Seguimiento, o desde que se crearon)
-    const desde = (r) => (r.etapa === 'S' && r.fseg ? r.fseg : r.creado);
-    const estancados = abiertosHoy.map((r) => ({ r, d: dias(desde(r), hoyIso) })).filter((x) => x.d != null && x.d > f.umbral).sort((a, b) => (b.r.valor || 0) - (a.r.valor || 0) || b.d - a.d);
+    const estancados = abiertosHoy.map((r) => ({ r, d: dias(desdeDe(r), hoyIso) })).filter((x) => x.d != null && x.d > f.umbral).sort((a, b) => (b.r.valor || 0) - (a.r.valor || 0) || b.d - a.d);
     const vEst = estancados.reduce((x, e) => x + (e.r.valor || 0), 0);
 
     // Detalle de cerrados (Pedido o Facturación) con sus fechas
@@ -189,7 +196,7 @@
         <div class="ph-meta">Generado el ${esc(new Date().toLocaleDateString('es-EC', { day: 'numeric', month: 'long', year: 'numeric' }))}</div>
       </div>
       <div class="page-head"><h1>Gestión HubSpot</h1>
-        <span class="muted head-actions" style="font-size:.85rem"><span class="no-print">Actualizado: ${esc(act)}</span> <button class="small-btn" id="h-pdf">⬇ Descargar PDF</button></span></div>
+        <span class="muted head-actions" style="font-size:.85rem"><span class="no-print">Actualizado: ${esc(act)}</span> <button class="small-btn" id="h-pdf">⬇ Descargar PDF</button> <button class="small-btn" id="h-xls" title="Descargar todas las tablas de esta pantalla en Excel, con los filtros actuales">⬇ Excel</button></span></div>
       <p class="print-filtros"><b>Creados en:</b> ${esc(periodoTxt)} · <b>Grupo:</b> ${esc(grupoNombre(f.grupo))} · <b>Asesor:</b> ${esc(f.prop || 'Todos')} · <b>Copropietario:</b> ${esc(f.coprop || 'Todos')} · <b>Etapa:</b> ${esc(et || 'Todas')}</p>
 
       <div class="card filtros hs-filtros">
@@ -343,6 +350,8 @@
     $$('[data-fprop]', root).forEach((a) => a.onclick = (e) => { e.preventDefault(); f.prop = a.dataset.fprop; f.coprop = ''; rerender(); arriba(); });
     $$('[data-fcoprop]', root).forEach((a) => a.onclick = (e) => { e.preventDefault(); f.coprop = a.dataset.fcoprop; rerender(); arriba(); });
     const mas = $('#h-mas', root); if (mas) mas.onclick = () => { f.todosDet = !f.todosDet; rerender(); };
+    $('#h-xls', root).onclick = () => window.PotentaExcel.desdePantalla(root, `Gestion HubSpot Potenta - ${periodoTxt}`,
+      [`Gestión HubSpot · descargado el ${new Date().toLocaleString('es-EC')}`, `Datos actualizados: ${act}`, (root.querySelector('.print-filtros') || {}).textContent || '']);
     $('#h-pdf', root).onclick = () => {
       // Igual que el dashboard comercial: tema claro y nombre de archivo con el periodo
       const html = document.documentElement, tema = html.getAttribute('data-theme'), titulo = document.title;
@@ -355,4 +364,17 @@
   }
 
   window.renderHubspot = (root) => render(root);
+  // Resumen para las alertas del dashboard comercial: abiertos hoy, pedidos esperados y estancados (+60 días)
+  window.resumenHubspot = (data, { region = 'Todas', asesor = '' } = {}) => {
+    const todos = data?.negocios || [];
+    if (!todos.length) return null;
+    const regiones = mapaRegiones(data);
+    const rows = todos.filter((r) => (region === 'Todas' || (regiones.get(norm(r.propietario)) || 'Sin asignar') === region) && (!asesor || norm(r.propietario) === norm(asesor)));
+    const tasas = tasasPara(rows, todos);
+    const ab = rows.filter((r) => ABIERTAS.includes(r.etapa));
+    const hoy = new Date().toISOString().slice(0, 10);
+    const est = ab.filter((r) => (dias(desdeDe(r), hoy) ?? 0) > 60);
+    const val = (rs) => rs.reduce((x, r) => x + (r.valor || 0), 0);
+    return { abiertos: ab.length, v: val(ab), esp: ab.reduce((x, r) => x + (r.valor || 0) * (tasas[r.etapa].t || 0), 0), est: est.length, vEst: val(est) };
+  };
 })();
