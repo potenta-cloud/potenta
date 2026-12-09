@@ -292,12 +292,17 @@
       const c = cs.find((x) => normUsuario(x.usuario) === normUsuario(usuario));
       if (!c) continue;
       // Sus filas: las de su asesor de SAP y, si es asesor comercial o líder, las de su equipo (alcance).
-      // Los negocios de HubSpot no van: esa pestaña es solo para administradores
+      // Negocios de HubSpot: los que tienen como propietario o copropietario a alguien de su alcance
       const ver = alcance(d, c.asesor), suyo = (r) => ver.has(normNombre(r.asesor));
+      const palabras = (k) => k.split(' ').filter((w) => w.length > 2 && !w.endsWith('.'));
+      const verW = [...ver].map(palabras).filter((w) => w.length > 1);
+      const nombreEn = (n) => { const k = normNombre(n); if (!k) return false; if (ver.has(k)) return true;
+        const w = palabras(k); return w.length > 1 && verW.some((v) => w.every((x) => v.includes(x)) || v.every((x) => w.includes(x))); };
+      const suyoN = (r) => nombreEn(r.propietario) || nombreEn(r.copropietario);
       cajas[pid] = await cifrarJSON({
         generado, corte, cuentas: [c], tareasToken: tt,
         tareas: ts.filter((t) => normUsuario(t.responsable) === normUsuario(usuario)),
-        ...Object.fromEntries(Object.entries(COLS).map(([n, cols]) => [n, columnar(n === 'equipo' ? equipoDe(d) : (d[n] || []).filter(suyo), cols)])),
+        ...Object.fromEntries(Object.entries(COLS).map(([n, cols]) => [n, columnar(n === 'equipo' ? equipoDe(d) : (d[n] || []).filter(n === 'negocios' ? suyoN : suyo), cols)])),
       }, fromB64(llave));
     }
     const nuevo = { v: 2, cifrado: 'AES-256-GCM', kdf: 'PBKDF2-SHA256', usuarios, ...general, porciones: cajas };
