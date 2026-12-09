@@ -281,7 +281,8 @@
         <div class="card kpi"><div class="label">Conversión de cotizaciones</div><div class="value">${pct(ck.conv)}</div><div class="sub">${int(ck.gan)} ganadas de ${int(ck.env)} · ${pct(ck.convV)} en valor</div></div>
       </div>
 
-      <div class="grid-2">${grupoCard('Por empresa', porEmpresa)}${grupoCard('Por región', porRegion, regionPorCartera ? 'Meta por carteras: Costa = Global + Foránea · Sierra = S2, S3, PDV y CAP.' : '')}</div>
+      <div class="grid-2"><div class="card"><h2>Por empresa</h2><p class="muted" style="margin-top:0;font-size:.8rem">Contribución: qué parte de lo facturado aporta cada empresa.</p><div style="overflow-x:auto"><table class="mini"><thead><tr><th class="nosort"></th><th class="nosort num">Facturado</th><th class="nosort num">Contribución</th>${enCurso ? '<th class="nosort num">Proyección</th>' : ''}${hayAnt ? '<th class="nosort num">vs. año ant.</th>' : ''}</tr></thead><tbody>${
+        porEmpresa.map((r) => `<tr><td><b>${esc(r.g)}</b></td><td class="num">${money(r.fa)}</td><td class="num"><b>${pct(facturado ? (r.fa / facturado) * 100 : null)}</b></td>${enCurso ? `<td class="num">${money(r.py)}</td>` : ''}${hayAnt ? `<td class="num" title="Año anterior: ${money(r.an)}">${varTxt(r.fa, r.an)}</td>` : ''}</tr>`).join('')}</tbody></table></div></div>${grupoCard('Por región', porRegion, regionPorCartera ? 'Meta por carteras: Costa = Global + Foránea · Sierra = S2, S3, PDV y CAP.' : '')}</div>
 
       ${equipo.length || miFila ? `<div class="card" style="margin-bottom:16px">
         <h2>${miFila ? 'Mi aporte' : 'Por proceso'}</h2>
