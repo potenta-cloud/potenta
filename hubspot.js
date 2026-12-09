@@ -68,8 +68,10 @@
   function render(root) {
     const data = window.PotentaAuth.datos();
     const todos = data?.negocios || [];
+    // El asesor solo recibe sus negocios (propietario o copropietario; el asesor comercial y el líder, los de su equipo)
+    const esAs = window.PotentaAuth.esAsesor();
     if (!todos.length) {
-      root.innerHTML = `<div class="page-head"><h1>Gestión HubSpot</h1></div><div class="card"><p class="muted" style="margin:0">Todavía no hay datos de HubSpot. Se cargan con el sincronizador (agrega el token de HubSpot en su config.json).</p></div>`;
+      root.innerHTML = `<div class="page-head"><h1>Gestión HubSpot</h1></div><div class="card"><p class="muted" style="margin:0">${esAs ? 'Todavía no hay negocios de HubSpot a tu nombre (como propietario o copropietario). Aparecerán después de la próxima sincronización.' : 'Todavía no hay datos de HubSpot. Se cargan con el sincronizador (agrega el token de HubSpot en su config.json).'}</p></div>`;
       return;
     }
     // Grupo (Costa / Sierra) de cada asesor: el mismo que tiene en SAP
@@ -195,7 +197,7 @@
         <div><div class="ph-name">POTENTA</div><div class="ph-sub">Gestión HubSpot</div></div>
         <div class="ph-meta">Generado el ${esc(new Date().toLocaleDateString('es-EC', { day: 'numeric', month: 'long', year: 'numeric' }))}</div>
       </div>
-      <div class="page-head"><h1>Gestión HubSpot</h1>
+      <div class="page-head"><h1>${esAs ? 'Mis negocios HubSpot' : 'Gestión HubSpot'}</h1>
         <span class="muted head-actions" style="font-size:.85rem"><span class="no-print">Actualizado: ${esc(act)}</span> <button class="small-btn" id="h-pdf">⬇ Descargar PDF</button> <button class="small-btn" id="h-xls" title="Descargar todas las tablas de esta pantalla en Excel, con los filtros actuales">⬇ Excel</button></span></div>
       <p class="print-filtros"><b>Creados en:</b> ${esc(periodoTxt)} · <b>Grupo:</b> ${esc(grupoNombre(f.grupo))} · <b>Asesor:</b> ${esc(f.prop || 'Todos')} · <b>Copropietario:</b> ${esc(f.coprop || 'Todos')} · <b>Etapa:</b> ${esc(et || 'Todas')}</p>
 
@@ -208,7 +210,7 @@
         <div class="frow"><span class="flabel">Creados en</span><div class="chips">${anios.map((a) => chip('anio', a, f.anio === a)).join('')}${chip('anio', 'todos', f.anio === 'todos', 'Todos los años')}</div></div>
         <div class="frow" ${f.anio === 'todos' ? 'hidden' : ''}><span class="flabel">Meses</span><div class="chips">${chip('mes', 'todo', !f.meses.length, 'Todo el año')}
           ${Array.from({ length: 12 }, (_, i) => i + 1).map((m) => chip('mes', m, f.meses.includes(m), MESES[m - 1], !mesesDisp.includes(m))).join('')}</div></div>
-        <p class="muted" style="margin:6px 0 0;font-size:.8rem">El grupo de cada negocio es el de su asesor (propietario) en SAP. El año y los meses son los de creación del negocio en HubSpot.</p>
+        <p class="muted" style="margin:6px 0 0;font-size:.8rem">El grupo de cada negocio es el de su asesor (propietario) en SAP. El año y los meses son los de creación del negocio en HubSpot.${esAs ? ' Ves los negocios donde eres propietario o copropietario' + (['Líder', 'Asesor comercial'].includes(window.PotentaAuth.cargo()) ? ' y los de tu equipo' : '') + '.' : ''}</p>
       </div>
 
       <p class="lead"><b>${esc(periodoTxt)}</b>, ${quienTxt}: ${f.etapa
@@ -282,7 +284,7 @@
 
       <div class="card" style="margin-bottom:16px">
         <div class="card-head"><h2>Por asesor</h2>${ordenSel}</div>
-        <p class="muted" style="margin-top:0;font-size:.85rem">Asesor = propietario del negocio, separados en Costa, Sierra y Sin región (los que aún no tienen grupo: asígnalos en Usuarios → Grupo de cada asesor). Sobre ${sobreTxt}. Toca un nombre para filtrar.</p>
+        <p class="muted" style="margin-top:0;font-size:.85rem">Asesor = propietario del negocio, separados en Costa, Sierra y Sin región ${esAs ? '' : '(los que aún no tienen grupo: asígnalos en Usuarios → Grupo de cada asesor)'}. Sobre ${sobreTxt}. Toca un nombre para filtrar.</p>
         <div class="table-wrap flat scroll print-full"><table>
           <thead><tr><th class="nosort">Asesor</th>${colHoy}<th class="nosort num">Negocios</th>${cabConv}<th class="nosort num">Valor pedido</th><th class="nosort num">Valor facturado</th></tr></thead>
           <tbody>${bloquesProp.map((b) => `<tr class="grupo-row"><td><b>${esc(grupoNombre(b.g))}</b> <span class="muted">· ${b.xs.length} ${b.xs.length === 1 ? 'asesor' : 'asesores'}</span></td>${celHoy(b)}<td class="num">${int(b.n)}</td>${celdasConv(b)}<td class="num">${money(b.vped)}</td><td class="num">${money(b.vfac)}</td></tr>`
