@@ -27,9 +27,6 @@
   let data = null; // datos descifrados de la sesión (PotentaAuth)
   const f = { anio: null, meses: [], region: 'Todas', empresa: 'Ambas', proceso: 'Todos', asesor: '', orden: 'facturado', marcaVista: 'valor' };
   let ultimos = null;
-  // Resumen ejecutivo minimizado o abierto: se recuerda en este navegador
-  let resumenMin = false;
-  try { resumenMin = localStorage.getItem('potenta-resumen-min') === '1'; } catch {}
 
   // ---------- Filtros ----------
   const procSet = () => (f.proceso === 'Todos' ? null : new Set(data.procesos.filter((r) => r.proceso === f.proceso).map((r) => r.asesor)));
@@ -248,36 +245,6 @@
     const grupoCard = (titulo, rows, nota) => `<div class="card"><h2>${titulo}</h2>${nota ? `<p class="muted" style="margin-top:0;font-size:.8rem">${nota}</p>` : ''}<div style="overflow-x:auto"><table class="mini"><thead><tr><th class="nosort"></th><th class="nosort num">Facturado</th><th class="nosort num">Meta</th><th class="nosort num">Cumpl.</th>${enCurso ? '<th class="nosort num">Proyección</th>' : ''}${hayAnt ? '<th class="nosort num">vs. año ant.</th>' : ''}</tr></thead><tbody>${
       rows.map((r) => `<tr><td><b>${esc(r.g === 'Sin asignar' ? 'Sin región' : r.g)}</b></td><td class="num">${money(r.fa)}</td><td class="num muted">${r.me ? money(r.me) : '—'}</td><td class="num">${r.p == null ? '—' : enCurso ? pct(r.p) : `<span class="badge ${estado(r.p)[1]}">${pct(r.p)}</span>`}</td>${enCurso ? `<td class="num">${r.pp == null ? money(r.py) : `<span class="badge ${estado(r.pp)[1]}">${pct(r.pp)}</span>`}</td>` : ''}${hayAnt ? `<td class="num" title="Año anterior: ${money(r.an)}">${varTxt(r.fa, r.an)}</td>` : ''}</tr>`).join('')}</tbody></table></div></div>`;
 
-    // Resumen ejecutivo: lo más importante en frases, con los filtros actuales
-    const alertas = [];
-    const nivel = (p) => (p == null ? 'info' : p >= 100 ? 'ok' : p >= 80 ? 'info' : p >= 60 ? 'warn' : 'bad');
-    const pRef = enCurso ? pProy : cumpl;
-    if (meta > 0) alertas.push([nivel(pRef), enCurso
-      ? `Al ritmo actual, <b>${esc(periodoTxt)}</b> cerraría en <b>${money(proyTot)}</b>: el <b>${pct(pProy)}</b> de la meta de ${money(meta)}.${proyTot < meta ? ` Para cumplir hay que facturar <b>${money((meta - facturado) / habResta)}</b> por día hábil (quedan ${habResta}).` : ''}`
-      : `<b>${esc(periodoTxt)}</b>: se cumplió el <b>${pct(cumpl)}</b> de la meta (${money(facturado)} de ${money(meta)}).`]);
-    if (hayAnt && antTot > 0) { const x = varPct(facturado, antTot); alertas.push([x >= 0 ? 'ok' : x > -10 ? 'warn' : 'bad', `Se facturó <b>${pct(Math.abs(x))} ${x >= 0 ? 'más' : 'menos'}</b> que en el mismo periodo de ${f.anio - 1} (${money(facturado)} frente a ${money(antTot)}).`]); }
-    if (f.region === 'Todas' && !asesor) {
-      const bajas = porRegion.filter((r) => r.me > 0 && (enCurso ? r.pp : r.p) < 80);
-      bajas.forEach((r) => alertas.push([nivel(enCurso ? r.pp : r.p), `<b>${esc(r.g === 'Sin asignar' ? 'Sin región' : r.g)}</b> va en el <b>${pct(enCurso ? r.pp : r.p)}</b> de su meta${enCurso ? ' (proyección al cierre)' : ''}: ${money(enCurso ? r.py : r.fa)} de ${money(r.me)}.`]));
-      const sinReg = porRegion.find((r) => r.g === 'Sin asignar' && r.fa > 0);
-      if (sinReg) alertas.push(['warn', `Hay <b>${money(sinReg.fa)}</b> facturados por asesores sin región: no suman ni a Costa ni a Sierra. Asígnalos en Usuarios → Grupo de cada asesor.`]);
-    }
-    if (!asesor) {
-      const conMeta = asesores.filter((a) => a.me > 0);
-      const crit = conMeta.filter((a) => (enCurso ? a.pp : a.p) < 60).sort((a, b) => (enCurso ? a.pp - b.pp : a.p - b.p));
-      if (crit.length) alertas.push(['bad', `<b>${crit.length} ${crit.length === 1 ? 'asesor' : 'asesores'} en estado crítico</b> (menos del 60% de la meta${enCurso ? ' en la proyección' : ''}): ${crit.slice(0, 5).map((a) => `${esc(a.asesor)} (${pct(enCurso ? a.pp : a.p)})`).join(', ')}${crit.length > 5 ? ` y ${crit.length - 5} más` : ''}.`]);
-      else if (conMeta.length) alertas.push(['ok', 'Ningún asesor está en estado crítico.']);
-      if (hayAnt) {
-        const caidas = asesores.filter((a) => a.an > 0 && a.fa < a.an).sort((a, b) => (a.fa - a.an) - (b.fa - b.an));
-        if (caidas.length) alertas.push(['warn', `Mayor caída frente a ${f.anio - 1}: ${caidas.slice(0, 3).map((a) => `<b>${esc(a.asesor)}</b> (${money(a.fa - a.an)}, ${pct(varPct(a.fa, a.an))})`).join(', ')}.`]);
-      }
-    }
-    const hs = window.PotentaAuth.esAdmin() && window.resumenHubspot ? window.resumenHubspot(data, { region: f.region, asesor: f.asesor }) : null;
-    if (hs && hs.abiertos) {
-      alertas.push(['info', `HubSpot: <b>${int(hs.abiertos)}</b> negocios abiertos por ${money(hs.v)}; por la tasa histórica se esperan unos <b>${money(hs.esp)}</b> en pedidos. <a href="#hubspot">Ver pronóstico</a>`]);
-      if (hs.est) alertas.push([hs.vEst > hs.v * 0.3 ? 'bad' : 'warn', `<b>${int(hs.est)} negocios estancados</b> más de 60 días por <b>${money(hs.vEst)}</b> (${pct(hs.vEst / hs.v * 100)} del valor abierto). <a href="#hubspot">Ver la lista</a>`]);
-    }
-
     const corte = new Date((data.corte || data.facturas.reduce((m, r) => (r.fecha > m ? r.fecha : m), '')) + 'T12:00').toLocaleDateString('es-EC', { day: 'numeric', month: 'long', year: 'numeric' });
     root.innerHTML = `
       <div class="print-head">
@@ -288,14 +255,7 @@
       <div class="page-head"><h1>${asesor ? `Mis ventas · ${esc(window.PotentaAuth.sesion().asesor)}` : deEquipo ? `Mi equipo · ${esc(cargo === 'Líder' ? 'Líder comercial' : `Asesor comercial ${yo.proceso}`)}` : 'Dashboard comercial'}</h1>
         <span class="muted head-actions" style="font-size:.85rem"><span class="no-print">Datos SAP hasta el ${esc(corte)}</span> <button class="small-btn" id="c-pdf" title="Descargar este informe en PDF con los filtros actuales">⬇ Descargar PDF</button> <button class="small-btn" id="c-xls" title="Descargar todas las tablas de esta pantalla en Excel, con los filtros actuales">⬇ Excel</button>${window.PotentaAuth.esAdmin() ? '<a class="small-btn" href="#importar" title="Subir un Excel nuevo de SAP">⬆ Actualizar desde Excel</a>' : ''}</span>
       </div>
-      ${alertas.length ? `<div class="card resumen ${resumenMin ? 'min' : ''}" style="margin-bottom:16px">
-        <button type="button" class="resumen-head" id="c-resumen" aria-expanded="${!resumenMin}" title="${resumenMin ? 'Mostrar' : 'Ocultar'} el resumen">
-          <h2>Resumen ejecutivo</h2>
-          <span class="resumen-cuenta">${['bad', 'warn', 'ok'].map((n) => { const c = alertas.filter(([x]) => x === n).length; return c ? `<span class="badge ${n}" title="${c} ${n === 'bad' ? 'en rojo' : n === 'warn' ? 'en amarillo' : 'en verde'}">${c}</span>` : ''; }).join('')}</span>
-          <span class="resumen-flecha" aria-hidden="true">${resumenMin ? '▸ Mostrar' : '▾ Ocultar'}</span>
-        </button>
-        <ul class="alertas">${alertas.map(([n, t]) => `<li class="${n}">${t}</li>`).join('')}</ul></div>` : ''}
-      <p class="print-filtros"><b>Periodo:</b> ${esc(periodoTxt)} · <b>Región:</b> ${esc(f.region === 'Sin asignar' ? 'Sin región' : f.region)} · <b>Empresa:</b> ${esc(f.empresa === 'Ambas' ? 'ST e IP' : f.empresa)} · <b>Proceso:</b> ${esc(f.proceso)} · <b>Asesor:</b> ${esc(f.asesor || 'Todos')}</p>
+      <p class="print-filtros"><b>Periodo:</b> ${esc(periodoTxt)} · <b>Región:</b> ${esc(f.region === 'Sin asignar' ? 'Sin región' : f.region)} · <b>Proceso:</b> ${esc(f.proceso)} · <b>Asesor:</b> ${esc(f.asesor || 'Todos')}</p>
 
       <div class="card filtros">
         <div class="frow"><span class="flabel">Meses</span><div class="chips">
@@ -303,7 +263,6 @@
           ${Array.from({ length: 12 }, (_, i) => i + 1).map((m) => `<button class="chip ${f.meses.length && f.meses.includes(m) ? 'on' : ''}" data-mes="${m}" ${disp.includes(m) ? '' : 'disabled'}>${MESES[m - 1]}</button>`).join('')}
         </div></div>
         <div class="frow"><span class="flabel">Región</span><div class="chips">${['Todas', 'Costa', 'Sierra', 'Sin asignar'].map((r) => chip('region', r, f.region === r, r === 'Sin asignar' ? 'Sin región' : r)).join('')}</div></div>
-        <div class="frow"><span class="flabel">Empresa</span><div class="chips">${[['Ambas', 'Ambas'], ['ST', 'ST · Sensortecsa'], ['IP', 'IP · Instruprocesos']].map(([v, l]) => chip('empresa', v, f.empresa === v, l)).join('')}</div></div>
         <div class="frow"><span class="flabel">Proceso</span><div class="chips">${['Todos', ...PROCS].map((p) => chip('proceso', p, f.proceso === p)).join('')}</div></div>
         <div class="frow" ${asesor ? 'hidden' : ''}><span class="flabel">Asesor</span><select id="c-asesor" style="max-width:320px"><option value="">Todos los asesores</option>${opcionesPorGrupo(asesorOpts, (a) => regionAs.get(a), f.asesor)}</select>
           <button class="small" id="c-reset">Quitar filtros</button></div>
@@ -438,17 +397,13 @@
     });
     $$('[data-atajo]', root).forEach((b) => b.onclick = () => { f.meses = b.dataset.atajo === 'ult3' ? disp.slice(-3) : []; rerender(); });
     $$('[data-region]', root).forEach((b) => b.onclick = () => { f.region = b.dataset.region; f.asesor = ''; if (f.region !== 'Costa' && f.region !== 'Todas') f.proceso = 'Todos'; rerender(); });
-    $$('[data-empresa]', root).forEach((b) => b.onclick = () => { f.empresa = b.dataset.empresa; rerender(); });
     $$('[data-proceso]', root).forEach((b) => b.onclick = () => { f.proceso = b.dataset.proceso; f.asesor = ''; if (f.proceso !== 'Todos') f.region = 'Costa'; rerender(); });
     $('#c-asesor', root).onchange = (e) => { f.asesor = e.target.value; rerender(); };
     $('#c-orden', root).onchange = (e) => { f.orden = e.target.value; rerender(); };
     $('#c-mvista', root).onchange = (e) => { f.marcaVista = e.target.value; rerender(); };
     $('#c-pdf', root).onclick = descargarPDF;
-    const rb = $('#c-resumen', root);
-    if (rb) rb.onclick = () => { resumenMin = !resumenMin; try { localStorage.setItem('potenta-resumen-min', resumenMin ? '1' : ''); } catch {} rerender(); };
     $('#c-xls', root).onclick = () => window.PotentaExcel.desdePantalla(root, `Informe comercial Potenta - ${periodoTxt}`,
-      [`Informe comercial · descargado el ${new Date().toLocaleString('es-EC')}`, `Datos SAP hasta el ${corte}`, (root.querySelector('.print-filtros') || {}).textContent || '',
-        ...alertas.map(([, t]) => t.replace(/<[^>]+>/g, '').replace(/\s*Ver (pronóstico|la lista)$/, ''))]);
+      [`Informe comercial · descargado el ${new Date().toLocaleString('es-EC')}`, `Datos SAP hasta el ${corte}`, (root.querySelector('.print-filtros') || {}).textContent || '']);
     $('#c-reset', root).onclick = () => { Object.assign(f, { meses: [], region: 'Todas', empresa: 'Ambas', proceso: 'Todos', asesor: '' }); rerender(); };
   }
 
