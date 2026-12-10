@@ -1,7 +1,10 @@
 /* Potenta · Marketing: calendario semanal de actividades.
  * El administrador elige el día de la semana y le asigna la actividad a un responsable; el responsable marca si la
  * inició, si está en proceso o si la finalizó. Cada actividad se evalúa: cumplido (finalizada), en proceso (aún es su
- * día o no ha llegado) o bajo (pasó el día sin finalizarse).
+ * día o no ha llegado) o bajo (pasó el día sin finalizarse). Una tarea larga va de un día de inicio a una fecha de cierre:
+ * solo se marca iniciada y finalizada, y no cuenta como atrasada hasta que pase su cierre.
+ * El responsable solo avanza el estado (iniciada → en proceso → finalizada) y solo en actividades de hoy en adelante;
+ * regresar un estado o cambiar algo es del administrador.
  * Las tareas se guardan cifradas en el repositorio de tareas (ver auth.js → guardarTareas), con area 'marketing'. */
 (() => {
   'use strict';
@@ -26,6 +29,9 @@
   const mas = (s, n) => { const d = fecha(s); d.setDate(d.getDate() + n); return iso(d); };
   const lunes = (s) => { const d = fecha(s); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return iso(d); };
   const fmt = (s) => { if (!s) return '—'; const d = fecha(s); return `${DIAS[d.getDay()]} ${d.getDate()} ${MESES[d.getMonth()]}`; };
+  const larga = (t) => t.tipo === 'larga';
+  const inicioDe = (t) => (larga(t) && t.inicio) || t.vence;
+  const dif = (a, b) => Math.round((fecha(b) - fecha(a)) / 864e5);
   const progDe = (t) => (PROG[t.progreso] ? t.progreso : Number(t.avance) >= 100 ? 'finalizada' : Number(t.avance) > 0 ? 'proceso' : 'pendiente');
   const avance = (t) => PROG[progDe(t)][1];
   const estadoDe = (t) => (progDe(t) === 'finalizada' ? 'cumplido' : t.vence && t.vence < hoy() ? 'bajo' : 'proceso');
@@ -47,7 +53,17 @@
   let raiz = null;
 
   const admin = () => A().esAdmin();
-  const puedeMarcar = (t) => !guardando && (A().tareasActivas() ? A().puedeEditarTarea(t) : admin());
+  // Estados a los que puede pasar el responsable: solo hacia adelante y empezando por Iniciada.
+  // El administrador puede elegir cualquiera (también regresar).
+  const SIGUE = {
+    dia: { pendiente: ['iniciada'], iniciada: ['iniciada', 'proceso', 'finalizada'], proceso: ['proceso', 'finalizada'], finalizada: [] },
+    larga: { pendiente: ['iniciada'], iniciada: ['iniciada', 'finalizada'], proceso: ['finalizada'], finalizada: [] },
+  };
+  const estadosDe = (t) => (larga(t) ? ['pendiente', 'iniciada', 'finalizada'] : Object.keys(PROG));
+  const opcionesDe = (t) => (admin() ? estadosDe(t) : SIGUE[larga(t) ? 'larga' : 'dia'][progDe(t)] || []);
+  // El responsable solo cambia actividades de hoy en adelante (o una tarea larga hasta su cierre) y que no estén finalizadas
+  const puedeMarcar = (t) => !guardando && (admin() ? true
+    : A().tareasActivas() && A().puedeEditarTarea(t) && t.vence >= hoy() && opcionesDe(t).length > 0);
   const yo = () => A().sesion()?.usuario || '';
 
   async function guardar(cambiar, mensaje, ok) {
@@ -76,7 +92,9 @@
     if (f.resp && !resps.includes(f.resp)) f.resp = '';
     const deResp = todas.filter((t) => !f.resp || t.responsable === f.resp);
     const fin = mas(f.semana, 6), mesSem = f.semana.slice(0, 7);
-    const enSemana = deResp.filter((t) => t.vence >= f.semana && t.vence <= fin);
+    // Del día: las de esta semana; tareas largas: las que se cruzan con esta semana
+    const largasSem = deResp.filter((t) => larga(t) && inicioDe(t) <= fin && t.vence >= f.semana).sort((a, b) => inicioDe(a).localeCompare(inicioDe(b)) || a.vence.localeCompare(b.vence));
+    const enSemana = [...deResp.filter((t) => !larga(t) && t.vence >= f.semana && t.vence <= fin), ...largasSem];
     const periodo = f.periodo === 'semana' ? enSemana : f.periodo === 'mes' ? deResp.filter((t) => (t.vence || '').startsWith(mesSem)) : deResp;
     const k = resumen(periodo), kN = nivel(k);
     const atrasadas = deResp.filter((t) => t.vence < f.semana && estadoDe(t) === 'bajo').sort((a, b) => a.vence.localeCompare(b.vence));
@@ -87,15 +105,18 @@
     const semTxt = `${l.getDate()} ${MESES[l.getMonth()]} – ${d7.getDate()} ${MESES[d7.getMonth()]} ${d7.getFullYear()}`;
     const perTxt = { semana: 'de la semana', mes: `de ${MESES_L[l.getMonth()]}`, todo: 'de todo el cronograma' }[f.periodo];
 
-    const tarjeta = (t) => { const e = estadoDe(t), p = progDe(t);
-      return `<div class="mk-act ${e}">
-        <div class="mk-act-tit">${esc(t.titulo)}</div>
+    const tarjeta = (t) => { const e = estadoDe(t), p = progDe(t), mia = A().esAsesor() && A().puedeEditarTarea(t);
+      const dc = dif(hoyS, t.vence);
+      return `<div class="mk-act ${e} ${larga(t) ? 'larga' : ''}">
+        <div class="mk-act-tit">${larga(t) ? '<span class="badge info">Tarea larga</span> ' : ''}${esc(t.titulo)}</div>
+        ${larga(t) ? `<div class="mk-act-desc">📅 ${esc(fmt(inicioDe(t)))} → <b>${esc(fmt(t.vence))}</b>${e === 'cumplido' ? '' : dc > 0 ? ` · cierra en ${dc} d` : dc === 0 ? ' · cierra hoy' : ' · ya cerró'}</div>` : ''}
+        ${larga(t) && p === 'pendiente' && inicioDe(t) < hoyS && e !== 'bajo' ? '<div class="mk-act-desc" style="color:var(--warn)">Aún no la marca como iniciada</div>' : ''}
         ${t.descripcion ? `<div class="muted mk-act-desc">${esc(t.descripcion)}</div>` : ''}
         ${asesor ? '' : `<div class="mk-act-resp">👤 ${esc(t.responsable || 'Sin asignar')}</div>`}
         <div class="mk-act-est"><span class="mk-prog ${p}">${PROG[p][2]} ${PROG[p][0]}</span> ${badge(e)}</div>
         ${e === 'cumplido' && t.cumplidoEl && t.cumplidoEl > t.vence ? '<div class="muted mk-act-desc">finalizada fuera de su día</div>' : ''}
         ${t.nota ? `<div class="mk-act-desc">📝 ${esc(t.nota)}</div>` : ''}
-        <div class="mk-act-acc">${puedeMarcar(t) ? `<button class="small" data-marcar="${esc(t.id)}">${asesor ? 'Actualizar' : 'Estado'}</button>` : ''}${adm && !guardando ? ` <button class="small" data-editar="${esc(t.id)}" title="Editar">✎</button> <button class="small danger" data-borrar="${esc(t.id)}" title="Eliminar">🗑</button>` : ''}</div>
+        <div class="mk-act-acc">${puedeMarcar(t) ? `<button class="small" data-marcar="${esc(t.id)}">${asesor ? 'Actualizar' : 'Estado'}</button>` : mia && !guardando ? `<span class="muted" style="font-size:.75rem" title="Solo el administrador puede cambiarla">🔒 ${p === 'finalizada' ? 'Finalizada' : 'Día cerrado'}</span>` : ''}${adm && !guardando ? ` <button class="small" data-editar="${esc(t.id)}" title="Editar">✎</button> <button class="small danger" data-borrar="${esc(t.id)}" title="Eliminar">🗑</button>` : ''}</div>
       </div>`; };
 
     const dias = Array.from({ length: 7 }, (_, i) => mas(f.semana, i));
@@ -111,7 +132,7 @@
           <span class="mk-semtxt"><b>${semTxt}</b></span></div></div>
         <div class="frow"><span class="flabel">Resumen</span><div class="chips">${chip('per', 'semana', f.periodo === 'semana', 'Semana')}${chip('per', 'mes', f.periodo === 'mes', 'Mes')}${chip('per', 'todo', f.periodo === 'todo', 'Todo')}</div></div>
         ${asesor ? '' : `<div class="frow"><span class="flabel">Responsable</span><select id="mk-resp" style="max-width:320px"><option value="">Todos</option>${resps.map((r) => `<option ${f.resp === r ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></div>`}
-        <p class="muted" style="margin:4px 0 0;font-size:.8rem">${adm ? 'Toca <b>＋</b> en un día para asignarle una actividad. ' : ''}El responsable marca <b>Iniciada</b>, <b>En proceso</b> o <b>Finalizada</b>. Evaluación: <b>Cumplido</b> si se finalizó · <b>En proceso</b> mientras no pase su día · <b>Bajo</b> si pasó el día sin finalizarse. El <b>cumplimiento</b> promedia el avance (iniciada 25 %, en proceso 50 %, finalizada 100 %) de las actividades que ya debían estar listas.</p>
+        <p class="muted" style="margin:4px 0 0;font-size:.8rem">${adm ? 'Toca <b>＋</b> en un día para asignarle una actividad del día o una <b>tarea larga</b> con fecha de cierre. ' : ''}El responsable primero marca <b>Iniciada</b> y luego avanza a <b>En proceso</b> (con el motivo) o <b>Finalizada</b>; no puede regresar ni cambiar días anteriores${adm ? ' (eso lo haces tú)' : ''}. Las tareas largas solo tienen Iniciada y Finalizada, y no cuentan como atrasadas hasta su cierre. Evaluación: <b>Cumplido</b> si se finalizó · <b>En proceso</b> mientras no pase su día · <b>Bajo</b> si pasó el día sin finalizarse. El <b>cumplimiento</b> promedia el avance (iniciada 25 %, en proceso 50 %, finalizada 100 %) de las actividades que ya debían estar listas.</p>
       </div>
 
       <div class="kpis">
@@ -123,7 +144,9 @@
 
       <div class="card" style="margin-bottom:16px">
         <h2>Semana del ${semTxt}</h2>
-        ${!cargadoUna && A().tareasActivas() ? '<p class="muted">Cargando actividades…</p>' : `<div class="mk-cal">${dias.map((d, i) => { const ts = enSemana.filter((t) => t.vence === d).sort((a, b) => a.titulo.localeCompare(b.titulo, 'es'));
+        ${!cargadoUna && A().tareasActivas() ? '<p class="muted">Cargando actividades…</p>' : `${largasSem.length ? `<div class="mk-largas-tit"><b>Tareas largas</b> <span class="muted">· de su inicio a su cierre</span></div><div class="mk-largas">${largasSem.map((t) => {
+            const a = Math.max(0, dif(f.semana, inicioDe(t))) + 1, z = Math.min(6, dif(f.semana, t.vence)) + 1;
+            return `<div class="mk-larga" style="grid-column:${a} / ${z + 1}">${tarjeta(t)}</div>`; }).join('')}</div>` : ''}<div class="mk-cal">${dias.map((d, i) => { const ts = enSemana.filter((t) => !larga(t) && t.vence === d).sort((a, b) => a.titulo.localeCompare(b.titulo, 'es'));
           return `<div class="mk-dia ${d === hoyS ? 'hoy' : ''} ${d < hoyS ? 'pasado' : ''}">
             <div class="mk-dia-head"><span><b>${SEMANA[i]}</b> <span class="muted">${fecha(d).getDate()} ${MESES[fecha(d).getMonth()]}</span>${d === hoyS ? ' <span class="badge info">Hoy</span>' : ''}</span>${adm && !guardando ? `<button class="small mk-mas" data-nueva="${d}" title="Asignar actividad el ${SEMANA[i].toLowerCase()}">＋</button>` : ''}</div>
             ${ts.map(tarjeta).join('') || '<div class="muted mk-vacio">—</div>'}
@@ -155,25 +178,37 @@
   // Nueva actividad (desde el ＋ de un día) o edición; el día se elige entre los de esa semana
   function dlgTarea(t, todas, dia) {
     const x = t || { titulo: '', descripcion: '', responsable: f.resp || '', vence: dia };
-    const sem = lunes(x.vence), opts = Array.from({ length: 7 }, (_, i) => mas(sem, i));
+    const ini = inicioDe(x), sem = lunes(ini), opts = Array.from({ length: 7 }, (_, i) => mas(sem, i));
     window.openDialog({
-      title: t ? 'Editar actividad' : `Nueva actividad · ${SEMANA[(fecha(x.vence).getDay() + 6) % 7]} ${fecha(x.vence).getDate()} ${MESES[fecha(x.vence).getMonth()]}`,
+      title: t ? 'Editar actividad' : `Nueva actividad · ${SEMANA[(fecha(ini).getDay() + 6) % 7]} ${fecha(ini).getDate()} ${MESES[fecha(ini).getMonth()]}`,
       body: `<div class="form-grid">
         <div class="full"><label for="mk-t">Actividad</label><input id="mk-t" name="titulo" required maxlength="140" value="${esc(x.titulo)}"></div>
         <div class="full"><label for="mk-d">Descripción</label><textarea id="mk-d" name="descripcion" rows="2" maxlength="500">${esc(x.descripcion)}</textarea></div>
         <div><label for="mk-r">Responsable</label><input id="mk-r" name="responsable" list="mk-rl" required value="${esc(x.responsable)}" placeholder="Usuario de la app"><datalist id="mk-rl">${responsables(todas).map((r) => `<option value="${esc(r)}">`).join('')}</datalist></div>
-        <div><label for="mk-v">Día</label><select id="mk-v" name="vence">${opts.map((d, i) => `<option value="${d}" ${d === x.vence ? 'selected' : ''}>${SEMANA[i]} ${fecha(d).getDate()} ${MESES[fecha(d).getMonth()]}</option>`).join('')}</select></div>
-        ${t ? '' : `<div class="full"><label for="mk-rep">Repetir</label><select id="mk-rep" name="repetir"><option value="0">Solo este día</option><option value="1">También la semana siguiente</option><option value="3">También las 3 semanas siguientes</option><option value="7">También las 7 semanas siguientes</option></select></div>`}
+        <div><label for="mk-tipo">Tipo</label><select id="mk-tipo" name="tipo"><option value="dia">Actividad del día</option><option value="larga" ${larga(x) ? 'selected' : ''}>Tarea larga (con fecha de cierre)</option></select></div>
+        <div><label for="mk-v" id="mk-v-lbl">Día</label><select id="mk-v" name="vence">${opts.map((d, i) => `<option value="${d}" ${d === ini ? 'selected' : ''}>${SEMANA[i]} ${fecha(d).getDate()} ${MESES[fecha(d).getMonth()]}</option>`).join('')}</select></div>
+        <div id="mk-cierre-box"><label for="mk-c">Fecha de cierre</label><input id="mk-c" name="cierre" type="date" value="${larga(x) ? esc(x.vence) : ''}"></div>
+        ${t ? '' : `<div class="full" id="mk-rep-box"><label for="mk-rep">Repetir</label><select id="mk-rep" name="repetir"><option value="0">Solo este día</option><option value="1">También la semana siguiente</option><option value="3">También las 3 semanas siguientes</option><option value="7">También las 7 semanas siguientes</option></select></div>`}
       </div>
-      <p class="muted" style="font-size:.8rem;margin:8px 0 0">Si el responsable es un usuario con rol Asesor, verá la actividad y podrá marcar si la inició, si está en proceso o si la finalizó. Si no tiene usuario, lo marca el administrador.</p>`,
+      <p class="muted" style="font-size:.8rem;margin:8px 0 0" id="mk-tipo-ayuda"></p>
+      <p class="muted" style="font-size:.8rem;margin:8px 0 0">Si el responsable es un usuario con rol Asesor, verá la actividad y marcará su avance. Si no tiene usuario, lo marca el administrador.</p>`,
+      onOpen: (b) => {
+        const tipo = $('#mk-tipo', b), ver = () => { const lg = tipo.value === 'larga';
+          $('#mk-cierre-box', b).hidden = !lg; $('#mk-c', b).required = lg; $('#mk-c', b).min = mas($('#mk-v', b).value, 1);
+          $('#mk-v-lbl', b).textContent = lg ? 'Inicia' : 'Día'; const rp = $('#mk-rep-box', b); if (rp) rp.hidden = lg;
+          $('#mk-tipo-ayuda', b).textContent = lg ? 'Tarea larga: el responsable la marca como Iniciada y luego Finalizada. No cuenta como atrasada hasta la fecha de cierre.' : 'Actividad del día: Iniciada → En proceso (con el motivo) → Finalizada. Si pasa el día sin finalizarse, queda en Bajo.'; };
+        tipo.onchange = ver; $('#mk-v', b).onchange = ver; ver();
+      },
       onSubmit: (fd) => {
-        const titulo = fd.titulo.trim(), responsable = fd.responsable.trim();
+        const titulo = fd.titulo.trim(), responsable = fd.responsable.trim(), lg = fd.tipo === 'larga';
         if (!titulo || !responsable || !fd.vence) return 'Completa la actividad y el responsable.';
-        const datos = { titulo, descripcion: fd.descripcion.trim(), responsable, vence: fd.vence, actualizado: new Date().toISOString() };
+        if (lg && !(fd.cierre > fd.vence)) return 'La fecha de cierre debe ser posterior al día de inicio.';
+        const datos = { titulo, descripcion: fd.descripcion.trim(), responsable, tipo: lg ? 'larga' : 'dia', inicio: fd.vence, vence: lg ? fd.cierre : fd.vence, actualizado: new Date().toISOString() };
+        if (t && lg && progDe(t) === 'proceso') Object.assign(datos, conProgreso('iniciada'));
         if (t) { guardar((xs) => xs.map((y) => (y.id === t.id ? { ...y, ...datos } : y)), `Marketing: edita "${titulo}"`, 'Actividad actualizada'); return; }
-        const veces = 1 + (Number(fd.repetir) || 0), base = Date.now().toString(36);
+        const veces = lg ? 1 : 1 + (Number(fd.repetir) || 0), base = Date.now().toString(36);
         const nuevas = Array.from({ length: veces }, (_, i) => ({ id: `mk-${base}-${i}-${Math.random().toString(36).slice(2, 6)}`, area: 'marketing', creadoPor: yo(), creado: new Date().toISOString(),
-          ...datos, vence: mas(fd.vence, 7 * i), ...conProgreso('pendiente') }));
+          ...datos, ...(lg ? {} : { inicio: mas(fd.vence, 7 * i), vence: mas(fd.vence, 7 * i) }), ...conProgreso('pendiente') }));
         guardar((xs) => [...xs, ...nuevas], `Marketing: asigna "${titulo}" a ${responsable}`, veces > 1 ? `${veces} actividades asignadas a ${responsable}` : `Actividad asignada a ${responsable}`);
       },
     });
@@ -182,15 +217,23 @@
   // El responsable marca el estado de su actividad
   function dlgEstado(t) {
     if (!t) return;
-    const actual = progDe(t);
+    const actual = progDe(t), ok = opcionesDe(t), adm = admin();
+    const sel = ok.includes(actual) ? actual : ok[0];
     window.openDialog({
       title: t.titulo,
       ok: 'Guardar estado',
-      body: `<p class="muted" style="margin-top:0">Día: <b>${esc(fmt(t.vence))}</b> · Responsable: <b>${esc(t.responsable)}</b></p>
-        <div class="mk-opciones">${Object.entries(PROG).map(([p, [n, v, ic]]) => `<label class="mk-op ${p}"><input type="radio" name="progreso" value="${p}" ${p === actual ? 'checked' : ''}><span>${ic} ${n}</span><small class="muted">${v} %</small></label>`).join('')}</div>
-        <label for="mk-n" style="margin-top:10px;display:block">Nota (opcional)</label><input id="mk-n" name="nota" maxlength="200" value="${esc(t.nota || '')}" placeholder="Ej.: falta la aprobación del diseño">`,
+      body: `<p class="muted" style="margin-top:0">${larga(t) ? `Tarea larga: <b>${esc(fmt(inicioDe(t)))} → ${esc(fmt(t.vence))}</b>` : `Día: <b>${esc(fmt(t.vence))}</b>`} · Responsable: <b>${esc(t.responsable)}</b></p>
+        <div class="mk-opciones">${estadosDe(t).map((p) => { const [n, v, ic] = PROG[p], si = ok.includes(p);
+          return `<label class="mk-op ${p} ${si ? '' : 'no'}"><input type="radio" name="progreso" value="${p}" ${p === sel ? 'checked' : ''} ${si ? '' : 'disabled'}><span>${ic} ${n}</span><small class="muted">${v} %</small></label>`; }).join('')}</div>
+        <p class="muted" style="font-size:.8rem;margin:8px 0 0">${adm ? 'Como administrador puedes poner cualquier estado, también regresar uno.' : 'El estado solo avanza: primero <b>Iniciada</b>, luego <b>En proceso</b> o <b>Finalizada</b>. Para regresarlo, pídeselo al administrador.'}</p>
+        <label for="mk-n" style="margin-top:10px;display:block" id="mk-n-lbl">Nota</label><input id="mk-n" name="nota" maxlength="200" value="${esc(t.nota || '')}" placeholder="Ej.: falta la aprobación del diseño">`,
+      onOpen: (b) => { const lbl = $('#mk-n-lbl', b), upd = () => { const p = $('input[name=progreso]:checked', b)?.value;
+          lbl.innerHTML = p === 'proceso' ? 'Motivo por el que queda en proceso y no se finaliza <b style="color:var(--bad)">*</b>' : 'Nota (opcional)'; };
+        $$('input[name=progreso]', b).forEach((r) => { r.onchange = upd; }); upd(); },
       onSubmit: (fd) => {
-        const p = PROG[fd.progreso] ? fd.progreso : actual;
+        const p = fd.progreso;
+        if (!p || !ok.includes(p)) return 'Elige un estado.';
+        if (p === 'proceso' && !fd.nota.trim()) return 'Escribe el motivo por el que queda en proceso y no se finaliza.';
         const cambios = { ...conProgreso(p), nota: fd.nota.trim(), actualizado: new Date().toISOString(),
           cumplidoEl: p === 'finalizada' ? (t.cumplidoEl || hoy()) : '', ...(p !== 'pendiente' && !t.iniciadoEl ? { iniciadoEl: hoy() } : {}) };
         guardar((xs) => xs.map((y) => (y.id === t.id ? { ...y, ...cambios } : y)), `Marketing: "${t.titulo}" → ${PROG[p][0]}`, `Marcada como ${PROG[p][0].toLowerCase()}`);
