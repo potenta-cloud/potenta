@@ -6,6 +6,10 @@
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const ROLES = { admin: 'Administrador', lector: 'Lector', asesor: 'Asesor' };
   const ORDEN = { admin: 0, lector: 1, asesor: 2 };
+  // Qué pestañas ve un usuario con rol Asesor
+  const AREAS = { comercial: 'Comercial y HubSpot', marketing: 'Solo Marketing', ambas: 'Comercial, HubSpot y Marketing' };
+  const areaDe = (c) => (AREAS[c.area] ? c.area : 'comercial');
+  const optsArea = (sel) => Object.entries(AREAS).map(([k, l]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${l}</option>`).join('');
   let msg = '';
 
   function render(root) {
@@ -83,16 +87,17 @@
       <div class="card" style="margin-bottom:16px">
         <h2>Quién tiene acceso</h2>
         <div class="table-wrap flat"><table>
-          <thead><tr><th class="nosort">Usuario</th><th class="nosort">Rol</th><th class="nosort">Ve los datos de</th><th class="nosort">Desde</th><th class="nosort"></th></tr></thead>
+          <thead><tr><th class="nosort">Usuario</th><th class="nosort">Rol</th><th class="nosort">Área que ve</th><th class="nosort">Ve los datos de</th><th class="nosort">Desde</th><th class="nosort"></th></tr></thead>
           <tbody>${cs.map((c) => `<tr data-u="${esc(c.usuario)}">
             <td><b>${esc(c.usuario)}</b>${c.usuario.toLowerCase() === yo ? ' <span class="muted">(tú)</span>' : ''}</td>
-            <td><select data-rol ${c.usuario.toLowerCase() === yo ? 'disabled title="No puedes cambiar tu propio rol"' : ''}>${Object.entries(ROLES).map(([k, l]) => `<option value="${k}" ${c.rol === k ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
-            <td>${c.rol === 'asesor' ? `<select data-asesor>${optsAsesor(c.asesor)}</select>` : '<span class="muted">Toda la empresa</span>'}</td>
+            <td><select data-rol style="width:auto;min-width:132px" ${c.usuario.toLowerCase() === yo ? 'disabled title="No puedes cambiar tu propio rol"' : ''}>${Object.entries(ROLES).map(([k, l]) => `<option value="${k}" ${c.rol === k ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
+            <td>${c.rol === 'asesor' ? `<select data-area style="width:auto">${optsArea(areaDe(c))}</select>` : '<span class="muted">Todo</span>'}</td>
+            <td>${c.rol !== 'asesor' ? '<span class="muted">Toda la empresa</span>' : areaDe(c) === 'marketing' ? '<span class="muted">Solo sus actividades de marketing</span>' : `<select data-asesor>${optsAsesor(c.asesor)}</select>`}</td>
             <td class="muted">${esc(c.creado || '—')}</td>
             <td class="row-actions"><button class="small" data-reset>Cambiar contraseña</button> ${c.usuario.toLowerCase() === yo ? '' : '<button class="small danger" data-del>Quitar acceso</button>'}</td>
           </tr>`).join('')}</tbody>
         </table></div>
-        <p class="muted" style="font-size:.85rem;margin:10px 0 0"><b>Administrador:</b> ve todo, actualiza datos y gestiona usuarios. <b>Lector:</b> consulta todo. <b>Asesor:</b> solo ve sus propias ventas, metas, cotizaciones y clientes; sus datos van cifrados aparte, así que no puede ver los de los demás.</p>
+        <p class="muted" style="font-size:.85rem;margin:10px 0 0"><b>Administrador:</b> ve y cambia todo, actualiza datos y gestiona usuarios. <b>Lector:</b> consulta todo (Comercial, HubSpot y Marketing). <b>Asesor:</b> ve solo el área que elijas — <b>Comercial y HubSpot</b> (sus propias ventas, metas, cotizaciones y negocios), <b>Solo Marketing</b> (sus actividades del calendario) o ambas; sus datos van cifrados aparte, así que no puede ver los de los demás.</p>
       </div>
 
       <div class="card" style="margin-bottom:16px" id="u-calidad">
@@ -122,6 +127,7 @@
         <div class="form-grid">
           <div><label for="u-nombre">Usuario</label><input id="u-nombre" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="p. ej. ivette.osorio"></div>
           <div><label for="u-rol">Rol</label><select id="u-rol">${Object.entries(ROLES).map(([k, l]) => `<option value="${k}" ${k === 'asesor' ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+          <div id="u-area-box"><label for="u-area">Área que ve</label><select id="u-area">${optsArea('comercial')}</select></div>
           <div id="u-asesor-box"><label for="u-asesor">Asesor de SAP</label><select id="u-asesor">${optsAsesor('')}</select></div>
           <div><label for="u-clave">Contraseña</label><input id="u-clave" type="password" required minlength="8" autocomplete="new-password"></div>
           <div><label for="u-clave2">Repetir contraseña</label><input id="u-clave2" type="password" required minlength="8" autocomplete="new-password"></div>
@@ -153,18 +159,20 @@
     $('#u-alta', root).onsubmit = (e) => {
       e.preventDefault();
       const u = $('#u-nombre', root).value.trim(), c1 = $('#u-clave', root).value, c2 = $('#u-clave2', root).value, rol = $('#u-rol', root).value;
-      const asesor = rol === 'asesor' ? $('#u-asesor', root).value : undefined;
+      const area = rol === 'asesor' ? $('#u-area', root).value : undefined;
+      const asesor = rol === 'asesor' && area !== 'marketing' ? $('#u-asesor', root).value : undefined;
       const err = validar(u, c1, c2); if (err) return aviso(err);
-      if (rol === 'asesor' && !asesor) return aviso('Elige a qué asesor de SAP corresponde este usuario.');
+      if (rol === 'asesor' && area !== 'marketing' && !asesor) return aviso('Elige a qué asesor de SAP corresponde este usuario.');
       if (A.cuentas().some((c) => c.usuario.toLowerCase() === u.toLowerCase())) return aviso('Ese usuario ya existe. Usa "Cambiar contraseña" si quieres restablecerla.');
-      ejecutar({ altas: [{ usuario: u, clave: c1, rol, asesor }] }, `Agrega usuario ${u}`, `Usuario "${u}" agregado.`, e.submitter);
+      ejecutar({ altas: [{ usuario: u, clave: c1, rol, asesor, area }] }, `Agrega usuario ${u}`, `Usuario "${u}" agregado.`, e.submitter);
     };
     $('#u-guardar-grupos', root).onclick = (e) => {
       const grupos = $$('tr[data-g]', root).map((tr) => ({ asesor: tr.dataset.g, region: $('[data-grupo]', tr).value })).filter((g) => g.region !== 'Sin asignar');
       ejecutar({ datos: { grupos } }, 'Asigna grupo Costa / Sierra a los asesores', `Grupos guardados (${grupos.length} asesores).`, e.currentTarget);
     };
-    const verAsesor = () => { $('#u-asesor-box', root).hidden = $('#u-rol', root).value !== 'asesor'; };
-    $('#u-rol', root).onchange = verAsesor; verAsesor();
+    const verAsesor = () => { const as = $('#u-rol', root).value === 'asesor';
+      $('#u-area-box', root).hidden = !as; $('#u-asesor-box', root).hidden = !as || $('#u-area', root).value === 'marketing'; };
+    $('#u-rol', root).onchange = verAsesor; $('#u-area', root).onchange = verAsesor; verAsesor();
     $$('tr[data-u]', root).forEach((tr) => {
       const u = tr.dataset.u;
       const rol = $('[data-rol]', tr);
@@ -181,15 +189,29 @@
           ok: 'Guardar y publicar',
           body: `<p class="muted" style="margin-top:0">${nuevo === 'asesor' ? 'Desde ahora solo verá sus propios datos.' : 'Desde ahora verá los datos de toda la empresa.'} Por seguridad, este cambio requiere definir una contraseña nueva para el usuario.</p>
             <div class="form-grid">
-              ${nuevo === 'asesor' ? `<div class="full"><label for="ra">Asesor de SAP</label><select id="ra" name="asesor" required>${optsAsesor(antes.asesor)}</select></div>` : ''}
+              ${nuevo === 'asesor' ? `<div class="full"><label for="rr">Área que ve</label><select id="rr" name="area">${optsArea(areaDe(antes))}</select></div>
+              <div class="full" id="ra-box"><label for="ra">Asesor de SAP <span class="muted">(no hace falta si es solo Marketing)</span></label><select id="ra" name="asesor">${optsAsesor(antes.asesor)}</select></div>` : ''}
               <div><label for="r1">Nueva contraseña</label><input id="r1" name="c1" type="password" required minlength="8" autocomplete="new-password"></div>
               <div><label for="r2">Repetir</label><input id="r2" name="c2" type="password" required minlength="8" autocomplete="new-password"></div>
             </div>`,
           onSubmit: (fd) => {
             const err = validar(u, fd.c1, fd.c2); if (err) return err;
-            if (nuevo === 'asesor' && !fd.asesor) return 'Elige el asesor de SAP.';
-            ejecutar({ altas: [{ usuario: u, rol: nuevo, clave: fd.c1, asesor: fd.asesor }] }, `Cambia rol de ${u}`, `"${u}" ahora es ${ROLES[nuevo]}.`);
+            if (nuevo === 'asesor' && fd.area !== 'marketing' && !fd.asesor) return 'Elige el asesor de SAP.';
+            ejecutar({ altas: [{ usuario: u, rol: nuevo, clave: fd.c1, ...(nuevo === 'asesor' ? { area: fd.area, asesor: fd.area === 'marketing' ? '' : fd.asesor } : {}) }] }, `Cambia rol de ${u}`, `"${u}" ahora es ${ROLES[nuevo]}.`);
           },
+        });
+      };
+      const selR = $('[data-area]', tr);
+      if (selR) selR.onchange = () => {
+        const area = selR.value;
+        if (area === 'marketing' || antes.asesor) return ejecutar({ altas: [{ usuario: u, area }] }, `Cambia área de ${u}`, `"${u}" ahora ve: ${AREAS[area]}.`);
+        // Pasa a ver Comercial: hay que elegir su asesor de SAP
+        selR.value = areaDe(antes);
+        window.openDialog({
+          title: `${u}: ${AREAS[area]}`, ok: 'Guardar y publicar',
+          body: `<p class="muted" style="margin-top:0">Para ver Comercial y HubSpot, elige de qué asesor de SAP son sus datos.</p><label for="ra2">Asesor de SAP</label><select id="ra2" name="asesor" required>${optsAsesor('')}</select>`,
+          onSubmit: (fd) => { if (!fd.asesor) return 'Elige el asesor de SAP.';
+            ejecutar({ altas: [{ usuario: u, area, asesor: fd.asesor }] }, `Cambia área de ${u}`, `"${u}" ahora ve: ${AREAS[area]}.`); },
         });
       };
       const selA = $('[data-asesor]', tr);
