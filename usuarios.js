@@ -97,7 +97,7 @@
             <td class="row-actions"><button class="small" data-reset>Cambiar contraseña</button> ${c.usuario.toLowerCase() === yo ? '' : '<button class="small danger" data-del>Quitar acceso</button>'}</td>
           </tr>`).join('')}</tbody>
         </table></div>
-        <p class="muted" style="font-size:.85rem;margin:10px 0 0"><b>Administrador:</b> ve y cambia todo, actualiza datos y gestiona usuarios. <b>Lector:</b> consulta todo (Comercial, HubSpot y Marketing). <b>Asesor:</b> ve solo el área que elijas — <b>Comercial y HubSpot</b> (sus propias ventas, metas, cotizaciones y negocios), <b>Solo Marketing</b> (sus actividades del calendario) o ambas; sus datos van cifrados aparte, así que no puede ver los de los demás.</p>
+        <p class="muted" style="font-size:.85rem;margin:10px 0 0"><b>Administrador:</b> ve y cambia todo, actualiza datos y gestiona usuarios. <b>Lector:</b> consulta todo (Comercial, HubSpot y Tareas). <b>Asesor:</b> ve solo el área que elijas — <b>Comercial y HubSpot</b> (sus propias ventas, metas, cotizaciones y negocios, más la pestaña <i>Mis actividades comerciales</i>), <b>Solo Marketing</b> (<i>Mis actividades de marketing</i>) o ambas; sus datos van cifrados aparte, así que no puede ver los de los demás.</p>
       </div>
 
       <div class="card" style="margin-bottom:16px" id="u-calidad">

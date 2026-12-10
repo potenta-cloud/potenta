@@ -327,7 +327,7 @@ body.sin-sesion #app { flex: 1; display: flex; align-items: center; justify-cont
 .print-head, .print-filtros { display: none; }
 @page { size: A4 portrait; margin: 12mm 11mm 14mm;
   @bottom-right { content: "Página " counter(page) " de " counter(pages); font: 9px Barlow, sans-serif; color: #6b6b6b; }
-  @bottom-left { content: "Potenta · Informe comercial"; font: 9px Barlow, sans-serif; color: #6b6b6b; } }
+  @bottom-left { content: "Potenta"; font: 9px Barlow, sans-serif; color: #6b6b6b; } }
 @media print {
   html { font-size: 11px; }
   body { background: #fff !important; color: #1b1b1b; -webkit-print-color-adjust: exact; print-color-adjust: exact; display: block !important; }
@@ -389,7 +389,7 @@ tr.grupo-row td { background: var(--surface-2); border-top: 2px solid var(--bord
 
 /* Marketing: calendario semanal */
 .mk-semtxt { align-self: center; margin-left: 6px; }
-.mk-cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+.mk-cal { display: grid; grid-template-columns: repeat(var(--mk-cols, 5), minmax(0, 1fr)); gap: 8px; }
 .mk-dia { background: var(--surface-2); border-radius: 10px; padding: 8px; min-height: 140px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .mk-dia.hoy { box-shadow: inset 0 0 0 2px var(--brand); }
 .mk-dia.pasado .mk-dia-head { opacity: .7; }
@@ -423,8 +423,16 @@ tr.grupo-row td { background: var(--surface-2); border-top: 2px solid var(--bord
 .mk-bar span.proceso { background: var(--warn); }
 .mk-bar span.bajo { background: var(--bad); }
 .mk-largas-tit { font-size: .85rem; margin: 0 0 6px; }
-.mk-largas { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+.mk-largas { display: grid; grid-template-columns: repeat(var(--mk-cols, 5), minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
 .mk-act.larga { background: var(--accent-soft); }
 .mk-op.no { opacity: .45; cursor: not-allowed; }
-@media (max-width: 1100px) { .mk-cal { grid-template-columns: repeat(4, minmax(0, 1fr)); } .mk-largas { grid-template-columns: 1fr; } .mk-larga { grid-column: 1 / -1 !important; } }
+.mk-print { display: none; }
+@media print {
+  .mk-print { display: block; break-inside: auto; }
+  .mk-print table { width: 100%; }
+  .mk-print > p { font-size: 10px; margin: 0 0 4px !important; }
+  .mk-print h2, .mk-porresp h2 { font-size: 13px; margin: 0 0 4px; }
+  .mk-porresp { break-inside: avoid; }
+}
+@media (max-width: 900px) { .mk-cal { grid-template-columns: repeat(3, minmax(0, 1fr)); } .mk-largas { grid-template-columns: 1fr; } .mk-larga { grid-column: 1 / -1 !important; } }
 @media (max-width: 700px) { .mk-cal { grid-template-columns: 1fr; } .mk-dia { min-height: 0; } .mk-fila { grid-template-columns: 1fr; } }
