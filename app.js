@@ -38,7 +38,7 @@
   });
 
   // ---------- Vistas ----------
-  // Comercial, HubSpot y Marketing: todos (el asesor solo recibe lo suyo). Actualizar datos y Usuarios: solo administradores.
+  // Comercial, HubSpot y Tareas (vista 'marketing'): todos (el asesor solo recibe lo suyo). Actualizar datos y Usuarios: solo administradores.
   const views = {
     comercial: () => window.renderComercial($('#app')),
     hubspot: () => window.renderHubspot($('#app')),
@@ -70,6 +70,8 @@
     $('#menu-usuario').textContent = s ? `${s.usuario} · ${{ admin: 'Administrador', lector: 'Lector', asesor: s.area === 'marketing' ? 'Marketing' : `Asesor (${s.asesor})` }[s.rol] || s.rol}` : '';
     $$('[data-admin]').forEach((el) => { el.hidden = !A().esAdmin(); });
     $$('#tabs a[data-view]').forEach((a) => { if (!soloAdmin.includes(a.dataset.view)) a.hidden = !A().vistas().includes(a.dataset.view); });
+    // Tareas: "Tareas" para administrador y lector; el asesor ve "Mis actividades de marketing / comerciales" según su área
+    const tt = $('#tabs a[data-view="marketing"]'); if (tt && window.tituloTareas) tt.textContent = window.tituloTareas();
   }
 
   // ---------- Menú ----------

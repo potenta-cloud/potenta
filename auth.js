@@ -72,7 +72,8 @@
   // Nombres (normalizados) cuyos datos puede ver un asesor: los suyos; el asesor comercial también los de su
   // proceso y el líder los de todo el equipo comercial
   // Áreas que ve un asesor (el administrador y el lector ven todo). Sin área guardada: Comercial (Comercial y HubSpot)
-  const AREAS = { comercial: ['comercial', 'hubspot'], marketing: ['marketing'], ambas: ['comercial', 'hubspot', 'marketing'] };
+  // Todas las áreas ven sus actividades (vista 'marketing' = Tareas); el área decide si además ve Comercial y HubSpot
+  const AREAS = { comercial: ['comercial', 'hubspot', 'marketing'], marketing: ['marketing'], ambas: ['comercial', 'hubspot', 'marketing'] };
   const areaDe = (c) => (c?.rol === 'asesor' ? (AREAS[c.area] ? c.area : 'comercial') : 'todas');
   const vistasDe = (c) => (c?.rol === 'asesor' ? AREAS[areaDe(c)] : AREAS.ambas);
   function alcance(d, asesor) {
