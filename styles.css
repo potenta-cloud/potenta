@@ -428,10 +428,14 @@ tr.grupo-row td { background: var(--surface-2); border-top: 2px solid var(--bord
 .mk-op.no { opacity: .45; cursor: not-allowed; }
 .mk-print { display: none; }
 @media print {
-  .mk-print { display: block; break-inside: auto; }
+  /* Reporte de Tareas: solo se imprime el reporte armado (no el calendario) */
+  body.mk-imprimiendo #app > :not(#mk-rep) { display: none !important; }
+  body.mk-imprimiendo .mk-print { display: block; }
+  .mk-print .print-head { display: flex; }
+  .mk-print .print-filtros { display: block; }
   .mk-print table { width: 100%; }
-  .mk-print > p { font-size: 10px; margin: 0 0 4px !important; }
-  .mk-print h2, .mk-porresp h2 { font-size: 13px; margin: 0 0 4px; }
+  .mk-print .card > p { font-size: 10px; margin: 0 0 4px; }
+  .mk-print h2 { font-size: 13px; margin: 0 0 4px; }
   .mk-porresp { break-inside: avoid; }
 }
 @media (max-width: 900px) { .mk-cal { grid-template-columns: repeat(3, minmax(0, 1fr)); } .mk-largas { grid-template-columns: 1fr; } .mk-larga { grid-column: 1 / -1 !important; } }

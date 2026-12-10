@@ -59,6 +59,7 @@
   const f = { resp: '', semana: null, periodo: 'semana' };
   let guardando = false, cargadoUna = false, cargando = false;
   let raiz = null;
+  let repHTML = ''; // reporte armado para imprimir (se vuelve a pintar si la pantalla se refresca mientras se imprime)
 
   const admin = () => A().esAdmin();
   // Estados a los que puede pasar el responsable: solo hacia adelante y empezando por Iniciada; En proceso y Finalizada lo cierran.
@@ -129,21 +130,9 @@
 
     const dias = Array.from({ length: 7 }, (_, i) => mas(f.semana, i)).filter((d, i) => i < 5 || enSemana.some((t) => !larga(t) && t.vence === d));
     const col = (s, ini) => { const i = ini ? dias.findIndex((d) => d >= s) : dias.length - 1 - [...dias].reverse().findIndex((d) => d <= s); return i < 0 || i >= dias.length ? (ini ? 0 : dias.length - 1) : i; };
-    const sinFin = periodo.filter((t) => estadoDe(t) !== 'cumplido' && !atrasadas.includes(t)).sort((a, b) => a.vence.localeCompare(b.vence) || (a.responsable || '').localeCompare(b.responsable || '', 'es'));
-    // Tabla solo para el reporte impreso
-    const pendTabla = (tit, sub, ts) => (!ts.length ? '' : `<div class="card mk-print" style="margin-bottom:16px"><h2>${tit} <span class="muted" style="font-weight:400;font-size:.85rem">· ${ts.length}</span></h2><p class="muted" style="margin-top:0">${sub}</p>
-      <table class="mini"><thead><tr><th class="nosort">${tit.startsWith('Pend') ? 'Día' : 'Día / cierre'}</th><th class="nosort">Actividad</th>${asesor ? '' : '<th class="nosort">Responsable</th>'}<th class="nosort">Estado</th><th class="nosort">Evaluación</th><th class="nosort">Nota</th></tr></thead>
-      <tbody>${ts.map((t) => `<tr><td>${larga(t) ? `${esc(fmt(inicioDe(t)))} → ${esc(fmt(t.vence))}` : esc(fmt(t.vence))}</td><td>${larga(t) ? '<b>Tarea larga:</b> ' : ''}${esc(t.titulo)}</td>${asesor ? '' : `<td>${esc(t.responsable || 'Sin asignar')}</td>`}<td>${PROG[progDe(t)][0]}</td><td>${badge(estadoDe(t))}</td><td>${esc(t.nota || '')}</td></tr>`).join('')}</tbody></table></div>`);
-    const ahora = new Date();
     raiz.innerHTML = `
-      <div class="print-head">
-        <img src="assets/potenta-icono.svg" alt="" width="34" height="37">
-        <div><div class="ph-name">POTENTA</div><div class="ph-sub">Reporte de ${esc(titulo().toLowerCase())}</div></div>
-        <div class="ph-meta">Generado el ${esc(ahora.toLocaleDateString('es-EC', { day: 'numeric', month: 'long', year: 'numeric' }))} ${esc(ahora.toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' }))}<br>por ${esc(yo())}</div>
-      </div>
-      <p class="print-filtros"><b>Semana:</b> ${esc(semTxt)} · <b>Resumen:</b> ${esc(perTxt)} · <b>Responsable:</b> ${esc(asesor ? yo() : f.resp || 'Todos')}</p>
       <div class="page-head"><h1>${esc(titulo())}${asesor ? '' : ' · calendario semanal'}</h1>
-        <span class="head-actions">${guardando ? '<span class="muted">Guardando…</span> ' : ''}<button class="small-btn" id="mk-pdf" title="Reporte para imprimir o guardar en PDF: indicadores, tareas sin finalizar y pendientes de semanas anteriores">🖨 Reporte PDF</button></span></div>
+        <span class="head-actions">${guardando ? '<span class="muted">Guardando…</span> ' : ''}${adm ? '<button class="small-btn" id="mk-pdf" title="Reporte para imprimir o guardar en PDF: indicadores y detalle de tareas sin finalizar, por área y responsable">🖨 Reporte PDF</button>' : ''}</span></div>
       ${!A().tareasActivas() && !adm ? '<div class="card" style="margin-bottom:16px"><p class="muted" style="margin:0">El administrador aún no activó las tareas compartidas.</p></div>' : ''}
       <div class="card filtros">
         <div class="frow"><span class="flabel">Semana</span><div class="chips">
@@ -174,21 +163,20 @@
           </div>`; }).join('')}</div>`}
       </div>
 
-      ${asesor || porResp.length < 2 ? '' : `<div class="card mk-porresp" style="margin-bottom:16px"><h2>Por responsable <span class="muted" style="font-weight:400;font-size:.85rem">· ${perTxt}</span></h2><div style="overflow-x:auto"><table class="mini">
+      ${asesor || porResp.length < 2 ? '' : `<div class="card" style="margin-bottom:16px"><h2>Por responsable <span class="muted" style="font-weight:400;font-size:.85rem">· ${perTxt}</span></h2><div style="overflow-x:auto"><table class="mini">
         <thead><tr><th class="nosort">Responsable</th><th class="nosort num">Actividades</th><th class="nosort num">Cumplidas</th><th class="nosort num">En proceso</th><th class="nosort num">Bajo</th><th class="nosort" style="min-width:160px">Cumplimiento</th><th class="nosort"></th></tr></thead>
         <tbody>${porResp.map((x) => { const nv = nivel(x); return `<tr><td><a href="#marketing" data-fresp="${esc(x.r)}">${esc(x.r)}</a></td><td class="num">${x.n}</td><td class="num">${x.c}</td><td class="num">${x.p}</td><td class="num">${x.b}</td><td>${x.cumpl == null ? '<span class="muted">aún a tiempo</span>' : `${barra(x.cumpl, nv)} <span class="muted">${pct(x.cumpl)}</span>`}</td><td>${nv ? badge(nv) : ''}</td></tr>`; }).join('')}</tbody>
       </table></div></div>`}
 
-      ${pendTabla('Tareas programadas sin finalizar', `Actividades ${perTxt} que todavía no se finalizan.`, sinFin)}
-      ${pendTabla('Pendientes de semanas anteriores', 'Actividades cuyo día ya pasó y no se finalizaron.', atrasadas)}
       ${atrasadas.length ? `<div class="card no-print" style="margin-bottom:16px"><h2>Pendientes de semanas anteriores</h2><p class="muted" style="margin-top:0;font-size:.85rem">Actividades cuyo día ya pasó y no se finalizaron.</p>
-        <div class="mk-lista">${atrasadas.map((t) => `<div class="mk-fila"><span class="mk-fila-f"><b>${esc(fmt(t.vence))}</b></span>${tarjeta(t)}</div>`).join('')}</div></div>` : ''}`;
+        <div class="mk-lista">${atrasadas.map((t) => `<div class="mk-fila"><span class="mk-fila-f"><b>${esc(fmt(t.vence))}</b></span>${tarjeta(t)}</div>`).join('')}</div></div>` : ''}
+      ${repHTML ? `<div id="mk-rep" class="mk-print">${repHTML}</div>` : ''}`;
 
     $$('[data-nav]', raiz).forEach((b) => b.onclick = () => { const n = Number(b.dataset.nav); f.semana = n ? mas(f.semana, n) : lunes(hoy()); pintar(); });
     $$('[data-per]', raiz).forEach((b) => b.onclick = () => { f.periodo = b.dataset.per; pintar(); });
     $$('[data-fresp]', raiz).forEach((a) => a.onclick = (e) => { e.preventDefault(); f.resp = a.dataset.fresp === '(Sin asignar)' ? '' : a.dataset.fresp; pintar(); });
     const sr = $('#mk-resp', raiz); if (sr) sr.onchange = () => { f.resp = sr.value; pintar(); };
-    $('#mk-pdf', raiz).onclick = () => imprimir(`Reporte ${titulo()} - semana ${semTxt}${f.resp ? ` - ${f.resp}` : ''}`);
+    const bp = $('#mk-pdf', raiz); if (bp) bp.onclick = dlgReporte;
     const porId = (id) => todas.find((t) => t.id === id);
     $$('[data-nueva]', raiz).forEach((b) => b.onclick = () => dlgTarea(null, todas, b.dataset.nueva));
     $$('[data-marcar]', raiz).forEach((b) => b.onclick = () => dlgEstado(porId(b.dataset.marcar)));
@@ -197,13 +185,92 @@
       if (t && confirm(`¿Eliminar la actividad "${t.titulo}"? No se puede deshacer.`)) guardar((xs) => xs.filter((x) => x.id !== t.id), `Marketing: elimina "${t.titulo}"`, 'Actividad eliminada'); });
   }
 
-  // Reporte: la impresión del navegador ("Guardar como PDF"), en tema claro y con nombre de archivo
+  // ---------- Reporte PDF (solo administrador) ----------
+  // Área de un responsable según su usuario: asesor de Marketing, de Comercial o de ambas; los demás no tienen área
+  const AREA_TXT = { todas: 'Todas', comercial: 'Comercial', marketing: 'Marketing' };
+  function areasDe(usuario) {
+    const c = A().cuentas().find((x) => (x.usuario || '').toLowerCase() === (usuario || '').toLowerCase());
+    if (!c || c.rol !== 'asesor') return [];
+    return c.area === 'marketing' ? ['marketing'] : c.area === 'ambas' ? ['comercial', 'marketing'] : ['comercial'];
+  }
+  const tareasMk = () => A().tareas().filter((t) => t.area === 'marketing');
+  function dlgReporte() {
+    const resps = [...new Set(tareasMk().map((t) => t.responsable).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+    const l = fecha(f.semana), d7 = fecha(mas(f.semana, 6));
+    const semTxt = `${l.getDate()} ${MESES[l.getMonth()]} – ${d7.getDate()} ${MESES[d7.getMonth()]} ${d7.getFullYear()}`;
+    window.openDialog({
+      title: 'Reporte PDF de tareas',
+      ok: 'Generar PDF',
+      body: `<div class="form-grid">
+        <div><label for="rp-area">Área</label><select id="rp-area" name="area">${Object.entries(AREA_TXT).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
+        <div><label for="rp-resp">Responsable</label><select id="rp-resp" name="resp"></select></div>
+        <div class="full"><label for="rp-per">Periodo</label><select id="rp-per" name="per">
+          <option value="semana" ${f.periodo === 'semana' ? 'selected' : ''}>Semana del ${semTxt}</option>
+          <option value="mes" ${f.periodo === 'mes' ? 'selected' : ''}>Mes de ${MESES_L[l.getMonth()]} ${l.getFullYear()}</option>
+          <option value="todo" ${f.periodo === 'todo' ? 'selected' : ''}>Todo el cronograma</option></select></div>
+      </div>
+      <p class="muted" style="font-size:.8rem;margin:8px 0 0">El área sale del usuario del responsable (Usuarios → Área que ve). Incluye los indicadores y el detalle de las tareas sin finalizar, también las de semanas anteriores.</p>`,
+      onOpen: (b) => { const ar = $('#rp-area', b), rs = $('#rp-resp', b);
+        const llenar = () => { const prev = rs.value || f.resp;
+          const lista = resps.filter((r) => ar.value === 'todas' || areasDe(r).includes(ar.value));
+          rs.innerHTML = `<option value="">Todos</option>${lista.map((r) => `<option ${r === prev ? 'selected' : ''}>${esc(r)}</option>`).join('')}`; };
+        ar.onchange = llenar; llenar(); },
+      onSubmit: (fd) => {
+        const html = reporte(tareasMk(), fd.area, fd.resp, fd.per);
+        if (!html) return 'No hay actividades para esa área, responsable y periodo.';
+        repHTML = html; pintar();
+        const perN = { semana: `semana ${semTxt}`, mes: `${MESES_L[l.getMonth()]} ${l.getFullYear()}`, todo: 'todo' }[fd.per];
+        setTimeout(() => imprimir(`Reporte de tareas - ${AREA_TXT[fd.area]}${fd.resp ? ` - ${fd.resp}` : ''} - ${perN}`), 100);
+      },
+    });
+  }
+  function reporte(todas, area, resp, per) {
+    const ini = per === 'semana' ? f.semana : per === 'mes' ? `${f.semana.slice(0, 7)}-01` : '';
+    const fin = per === 'semana' ? mas(f.semana, 6) : per === 'mes' ? `${f.semana.slice(0, 7)}-31` : '9999-12-31';
+    const ts = todas.filter((t) => (area === 'todas' || areasDe(t.responsable).includes(area)) && (!resp || t.responsable === resp));
+    // Del periodo: actividades del día dentro del periodo y tareas largas que se cruzan con él
+    const delPer = ts.filter((t) => (larga(t) ? inicioDe(t) <= fin && t.vence >= ini : t.vence >= ini && t.vence <= fin));
+    // Detalle: lo del periodo que no se ha finalizado, más lo que quedó pendiente de antes del periodo
+    const detalle = [...delPer.filter((t) => estadoDe(t) !== 'cumplido'), ...ts.filter((t) => t.vence < ini && estadoDe(t) === 'bajo')]
+      .sort((a, b) => a.vence.localeCompare(b.vence) || (a.responsable || '').localeCompare(b.responsable || '', 'es'));
+    if (!delPer.length && !detalle.length) return '';
+    const k = resumen(delPer), kN = nivel(k), l = fecha(f.semana), d7 = fecha(mas(f.semana, 6));
+    const perTxt = { semana: `Semana del ${l.getDate()} ${MESES[l.getMonth()]} – ${d7.getDate()} ${MESES[d7.getMonth()]} ${d7.getFullYear()}`, mes: `${MESES_L[l.getMonth()]} ${l.getFullYear()}`, todo: 'Todo el cronograma' }[per];
+    const porResp = [...new Set(delPer.map((t) => t.responsable || '(Sin asignar)'))].map((r) => ({ r, ...resumen(delPer.filter((t) => (t.responsable || '(Sin asignar)') === r)) }))
+      .sort((a, b) => (a.cumpl ?? 101) - (b.cumpl ?? 101) || a.r.localeCompare(b.r, 'es'));
+    const ahora = new Date(), conResp = !resp, conArea = area === 'todas';
+    const areaTd = (t) => { const a = areasDe(t.responsable); return a.length ? a.map((x) => AREA_TXT[x]).join(' y ') : '—'; };
+    return `
+      <div class="print-head">
+        <img src="assets/potenta-icono.svg" alt="" width="34" height="37">
+        <div><div class="ph-name">POTENTA</div><div class="ph-sub">Reporte de tareas</div></div>
+        <div class="ph-meta">Generado el ${esc(ahora.toLocaleDateString('es-EC', { day: 'numeric', month: 'long', year: 'numeric' }))} ${esc(ahora.toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' }))}<br>por ${esc(yo())}</div>
+      </div>
+      <p class="print-filtros"><b>Área:</b> ${AREA_TXT[area]} · <b>Responsable:</b> ${esc(resp || 'Todos')} · <b>Periodo:</b> ${esc(perTxt)}</p>
+      <div class="page-head"><h1>Tareas · ${AREA_TXT[area] === 'Todas' ? 'todas las áreas' : AREA_TXT[area]}${resp ? ` · ${esc(resp)}` : ''}</h1></div>
+      <div class="kpis">
+        <div class="kpi card"><div class="label">Cumplimiento</div><div class="value">${pct(k.cumpl)}</div><div class="sub">${kN ? badge(kN) : 'Sin actividades'}${k.n ? ` · avance general ${pct(k.prom)}` : ''}</div></div>
+        <div class="kpi card"><div class="label">Cumplidas</div><div class="value">${k.c}</div><div class="sub">de ${k.n} actividades</div></div>
+        <div class="kpi card"><div class="label">En proceso</div><div class="value">${k.p}</div><div class="sub">a tiempo</div></div>
+        <div class="kpi card"><div class="label">Bajo</div><div class="value" style="${k.b ? 'color:var(--bad)' : ''}">${k.b}</div><div class="sub">pasó su día sin finalizarse</div></div>
+      </div>
+      ${conResp && porResp.length > 1 ? `<div class="card mk-porresp" style="margin-bottom:16px"><h2>Por responsable</h2><table class="mini">
+        <thead><tr><th>Responsable</th><th class="num">Actividades</th><th class="num">Cumplidas</th><th class="num">En proceso</th><th class="num">Bajo</th><th>Cumplimiento</th><th></th></tr></thead>
+        <tbody>${porResp.map((x) => { const nv = nivel(x); return `<tr><td>${esc(x.r)}</td><td class="num">${x.n}</td><td class="num">${x.c}</td><td class="num">${x.p}</td><td class="num">${x.b}</td><td>${x.cumpl == null ? '<span class="muted">aún a tiempo</span>' : `${barra(x.cumpl, nv)} ${pct(x.cumpl)}`}</td><td>${nv ? badge(nv) : ''}</td></tr>`; }).join('')}</tbody></table></div>` : ''}
+      <div class="card mk-det" style="margin-bottom:16px"><h2>Detalle de tareas sin finalizar <span class="muted" style="font-weight:400">· ${detalle.length}</span></h2>
+        <p class="muted">Las del periodo que aún no se finalizan y las pendientes de semanas anteriores.</p>
+        ${detalle.length ? `<table class="mini"><thead><tr><th>Día / cierre</th><th>Actividad</th>${conResp ? '<th>Responsable</th>' : ''}${conArea ? '<th>Área</th>' : ''}<th>Estado</th><th>Evaluación</th><th>Nota / motivo</th></tr></thead>
+        <tbody>${detalle.map((t) => `<tr><td>${larga(t) ? `${esc(fmt(inicioDe(t)))} → ${esc(fmt(t.vence))}` : esc(fmt(t.vence))}</td><td>${larga(t) ? '<b>Tarea larga:</b> ' : ''}${esc(t.titulo)}</td>${conResp ? `<td>${esc(t.responsable || 'Sin asignar')}</td>` : ''}${conArea ? `<td>${areaTd(t)}</td>` : ''}<td>${PROG[progDe(t)][2]} ${PROG[progDe(t)][0]}</td><td>${badge(estadoDe(t))}</td><td>${esc(t.nota || '')}</td></tr>`).join('')}</tbody></table>` : '<p>Todas las actividades están finalizadas. ✔</p>'}
+      </div>`;
+  }
+
+  // Impresión del navegador ("Guardar como PDF"), en tema claro, solo con el reporte y con nombre de archivo
   function imprimir(nombre) {
     const html = document.documentElement, tema = html.getAttribute('data-theme'), tit = document.title;
     html.setAttribute('data-theme', 'light'); document.body.classList.add('mk-imprimiendo');
     document.title = nombre.replace(/[\\/:*?"<>|]/g, '-');
     const fin = () => { if (tema == null) html.removeAttribute('data-theme'); else html.setAttribute('data-theme', tema);
-      document.title = tit; document.body.classList.remove('mk-imprimiendo'); window.removeEventListener('afterprint', fin); };
+      document.title = tit; document.body.classList.remove('mk-imprimiendo'); repHTML = ''; pintar(); window.removeEventListener('afterprint', fin); };
     window.addEventListener('afterprint', fin);
     setTimeout(() => window.print(), 50);
   }
