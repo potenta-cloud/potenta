@@ -1,6 +1,8 @@
-/* Potenta · Marketing: cronograma de tareas con fecha límite y avance (bajo / en proceso / cumplido).
- * Las tareas se guardan cifradas en el repositorio de tareas (ver auth.js → guardarTareas), con area 'marketing'.
- * El administrador crea, edita y elimina; el responsable (si es asesor) actualiza el avance de las suyas; el lector solo ve. */
+/* Potenta · Marketing: calendario semanal de actividades.
+ * El administrador elige el día de la semana y le asigna la actividad a un responsable; el responsable marca si la
+ * inició, si está en proceso o si la finalizó. Cada actividad se evalúa: cumplido (finalizada), en proceso (aún es su
+ * día o no ha llegado) o bajo (pasó el día sin finalizarse).
+ * Las tareas se guardan cifradas en el repositorio de tareas (ver auth.js → guardarTareas), con area 'marketing'. */
 (() => {
   'use strict';
   const $ = (s, el = document) => el.querySelector(s);
@@ -9,17 +11,26 @@
   const A = () => window.PotentaAuth;
   const aviso = (m) => (window.toast ? window.toast(m) : alert(m));
 
-  const MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+  const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+  const MESES_L = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  const SEMANA = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
   const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+  // Lo que marca el responsable y cuánto avance representa
+  const PROG = { pendiente: ['Sin iniciar', 0, '○'], iniciada: ['Iniciada', 25, '▶'], proceso: ['En proceso', 50, '⏳'], finalizada: ['Finalizada', 100, '✔'] };
+  // Evaluación frente al día asignado
   const ESTADOS = { bajo: ['Bajo', 'bad'], proceso: ['En proceso', 'warn'], cumplido: ['Cumplido', 'ok'] };
-  const hoy = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const hoy = () => iso(new Date());
   const fecha = (s) => new Date(`${s}T12:00`);
-  const fmt = (s) => { if (!s) return '—'; const d = fecha(s); return `${DIAS[d.getDay()]} ${d.getDate()} ${MESES[d.getMonth()].toLowerCase()}`; };
-  const avance = (t) => Math.max(0, Math.min(100, Number(t.avance) || 0));
-  // Cumplido: avance 100 %. Bajo: pasó la fecha límite sin cumplirse. En proceso: aún está a tiempo.
-  const estadoDe = (t) => (avance(t) >= 100 ? 'cumplido' : t.vence && t.vence < hoy() ? 'bajo' : 'proceso');
-  // Cumplimiento de un grupo: promedio del avance de las tareas que ya debían estar listas (cumplidas o vencidas).
-  // Cumplido: todo listo · en proceso: 60 % o más, o al día con tareas aún a tiempo · bajo: menos de 60 %.
+  const mas = (s, n) => { const d = fecha(s); d.setDate(d.getDate() + n); return iso(d); };
+  const lunes = (s) => { const d = fecha(s); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return iso(d); };
+  const fmt = (s) => { if (!s) return '—'; const d = fecha(s); return `${DIAS[d.getDay()]} ${d.getDate()} ${MESES[d.getMonth()]}`; };
+  const progDe = (t) => (PROG[t.progreso] ? t.progreso : Number(t.avance) >= 100 ? 'finalizada' : Number(t.avance) > 0 ? 'proceso' : 'pendiente');
+  const avance = (t) => PROG[progDe(t)][1];
+  const estadoDe = (t) => (progDe(t) === 'finalizada' ? 'cumplido' : t.vence && t.vence < hoy() ? 'bajo' : 'proceso');
+  // Cumplimiento: promedio del avance de las actividades que ya debían estar listas (cumplidas o vencidas).
+  // Cumplido: todo listo · en proceso: 60 % o más, o al día con actividades aún a tiempo · bajo: menos de 60 %.
   const nivel = (r) => (!r.n ? null : r.cumpl == null ? 'proceso' : r.cumpl >= 100 ? (r.p ? 'proceso' : 'cumplido') : r.cumpl >= 60 ? 'proceso' : 'bajo');
   const pct = (v) => (v == null ? '—' : `${Math.round(v)} %`);
   const resumen = (ts) => {
@@ -30,16 +41,13 @@
   };
   const badge = (k) => `<span class="badge ${ESTADOS[k][1]}">${ESTADOS[k][0]}</span>`;
   const barra = (v, k) => `<div class="mk-bar" title="${pct(v)}"><span class="${k}" style="width:${v}%"></span></div>`;
-  // Lunes de la semana de una fecha
-  const lunes = (s) => { const d = fecha(s); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d; };
-  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
-  const f = { resp: '', estado: '', mes: 'todos' };
+  const f = { resp: '', semana: null, periodo: 'semana' };
   let guardando = false, cargadoUna = false, cargando = false;
   let raiz = null;
 
-  const puedeAdmin = () => A().esAdmin();
-  const puedeAvance = (t) => !guardando && (A().tareasActivas() ? A().puedeEditarTarea(t) : puedeAdmin());
+  const admin = () => A().esAdmin();
+  const puedeMarcar = (t) => !guardando && (A().tareasActivas() ? A().puedeEditarTarea(t) : admin());
   const yo = () => A().sesion()?.usuario || '';
 
   async function guardar(cambiar, mensaje, ok) {
@@ -49,7 +57,6 @@
     catch (e) { aviso(e.message || String(e)); return false; }
     finally { guardando = false; pintar(); }
   }
-
   async function cargar(forzar) {
     if (cargando || !A().tareasActivas()) return;
     cargando = true;
@@ -57,125 +64,136 @@
     catch (e) { cargadoUna = true; aviso(e.message || String(e)); }
     finally { cargando = false; }
   }
-
-  // Responsables: los usuarios de la app más los ya usados en el cronograma
+  // Responsables: los usuarios de la app más los ya usados
   const responsables = (ts) => [...new Set([...A().cuentas().map((c) => c.usuario), ...ts.map((t) => t.responsable)].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
 
   function pintar() {
     if (!raiz || location.hash.slice(1) !== 'marketing') return;
     const todas = A().tareas().filter((t) => t.area === 'marketing');
-    const asesor = A().esAsesor(), admin = puedeAdmin();
-    const meses = [...new Set(todas.map((t) => (t.vence || '').slice(0, 7)).filter(Boolean))].sort();
-    if (f.mes !== 'todos' && !meses.includes(f.mes)) f.mes = 'todos';
+    const asesor = A().esAsesor(), adm = admin(), hoyS = hoy();
+    if (!f.semana) f.semana = lunes(hoyS);
     const resps = [...new Set(todas.map((t) => t.responsable).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
     if (f.resp && !resps.includes(f.resp)) f.resp = '';
-    const enMes = todas.filter((t) => f.mes === 'todos' || (t.vence || '').startsWith(f.mes));
-    const base = enMes.filter((t) => !f.resp || t.responsable === f.resp);
-    const vis = base.filter((t) => !f.estado || estadoDe(t) === f.estado).sort((a, b) => (a.vence || '9999').localeCompare(b.vence || '9999') || a.titulo.localeCompare(b.titulo, 'es'));
-    const k = resumen(base);
-    // Semanas del cronograma
-    const semanas = new Map();
-    vis.forEach((t) => { const key = t.vence ? iso(lunes(t.vence)) : 'sin'; if (!semanas.has(key)) semanas.set(key, []); semanas.get(key).push(t); });
-    const semLabel = (key) => { if (key === 'sin') return 'Sin fecha'; const l = fecha(key), d = new Date(l); d.setDate(d.getDate() + 6);
-      return `Semana del ${l.getDate()} ${MESES[l.getMonth()].toLowerCase()} al ${d.getDate()} ${MESES[d.getMonth()].toLowerCase()}`; };
-    const hoyS = hoy(), semHoy = iso(lunes(hoyS));
-    const porResp = [...new Set(enMes.map((t) => t.responsable || '(Sin asignar)'))].map((r) => ({ r, ...resumen(enMes.filter((t) => (t.responsable || '(Sin asignar)') === r)) }))
-      .sort((a, b) => (a.cumpl ?? -1) - (b.cumpl ?? -1) || a.r.localeCompare(b.r, 'es'));
+    const deResp = todas.filter((t) => !f.resp || t.responsable === f.resp);
+    const fin = mas(f.semana, 6), mesSem = f.semana.slice(0, 7);
+    const enSemana = deResp.filter((t) => t.vence >= f.semana && t.vence <= fin);
+    const periodo = f.periodo === 'semana' ? enSemana : f.periodo === 'mes' ? deResp.filter((t) => (t.vence || '').startsWith(mesSem)) : deResp;
+    const k = resumen(periodo), kN = nivel(k);
+    const atrasadas = deResp.filter((t) => t.vence < f.semana && estadoDe(t) === 'bajo').sort((a, b) => a.vence.localeCompare(b.vence));
+    const porResp = [...new Set(periodo.map((t) => t.responsable || '(Sin asignar)'))].map((r) => ({ r, ...resumen(periodo.filter((t) => (t.responsable || '(Sin asignar)') === r)) }))
+      .sort((a, b) => (a.cumpl ?? 101) - (b.cumpl ?? 101) || a.r.localeCompare(b.r, 'es'));
     const chip = (attr, val, cur, label) => `<button class="chip ${cur ? 'on' : ''}" data-${attr}="${esc(val)}">${esc(label)}</button>`;
-    const kN = nivel(k);
+    const l = fecha(f.semana), d7 = fecha(fin);
+    const semTxt = `${l.getDate()} ${MESES[l.getMonth()]} – ${d7.getDate()} ${MESES[d7.getMonth()]} ${d7.getFullYear()}`;
+    const perTxt = { semana: 'de la semana', mes: `de ${MESES_L[l.getMonth()]}`, todo: 'de todo el cronograma' }[f.periodo];
 
+    const tarjeta = (t) => { const e = estadoDe(t), p = progDe(t);
+      return `<div class="mk-act ${e}">
+        <div class="mk-act-tit">${esc(t.titulo)}</div>
+        ${t.descripcion ? `<div class="muted mk-act-desc">${esc(t.descripcion)}</div>` : ''}
+        ${asesor ? '' : `<div class="mk-act-resp">👤 ${esc(t.responsable || 'Sin asignar')}</div>`}
+        <div class="mk-act-est"><span class="mk-prog ${p}">${PROG[p][2]} ${PROG[p][0]}</span> ${badge(e)}</div>
+        ${e === 'cumplido' && t.cumplidoEl && t.cumplidoEl > t.vence ? '<div class="muted mk-act-desc">finalizada fuera de su día</div>' : ''}
+        ${t.nota ? `<div class="mk-act-desc">📝 ${esc(t.nota)}</div>` : ''}
+        <div class="mk-act-acc">${puedeMarcar(t) ? `<button class="small" data-marcar="${esc(t.id)}">${asesor ? 'Actualizar' : 'Estado'}</button>` : ''}${adm && !guardando ? ` <button class="small" data-editar="${esc(t.id)}" title="Editar">✎</button> <button class="small danger" data-borrar="${esc(t.id)}" title="Eliminar">🗑</button>` : ''}</div>
+      </div>`; };
+
+    const dias = Array.from({ length: 7 }, (_, i) => mas(f.semana, i));
     raiz.innerHTML = `
-      <div class="page-head"><h1>${asesor ? 'Mis tareas de marketing' : 'Marketing · cronograma'}</h1>
-        <span class="head-actions">${guardando ? '<span class="muted">Guardando…</span> ' : ''}${admin ? `<button class="primary" id="mk-nueva" ${guardando ? 'disabled' : ''}>+ Nueva tarea</button>` : ''}</span></div>
-      ${!A().tareasActivas() && !admin ? '<div class="card" style="margin-bottom:16px"><p class="muted" style="margin:0">El administrador aún no activó las tareas compartidas.</p></div>' : ''}
+      <div class="page-head"><h1>${asesor ? 'Mis actividades de marketing' : 'Marketing · calendario semanal'}</h1>
+        <span class="head-actions">${guardando ? '<span class="muted">Guardando…</span>' : ''}</span></div>
+      ${!A().tareasActivas() && !adm ? '<div class="card" style="margin-bottom:16px"><p class="muted" style="margin:0">El administrador aún no activó las tareas compartidas.</p></div>' : ''}
       <div class="card filtros">
-        <div class="frow"><span class="flabel">Mes</span><div class="chips">${chip('mes', 'todos', f.mes === 'todos', 'Todos')}${meses.map((m) => chip('mes', m, f.mes === m, `${MESES[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}`)).join('')}</div></div>
-        <div class="frow"><span class="flabel">Estado</span><div class="chips">${chip('estado', '', !f.estado, 'Todos')}${Object.entries(ESTADOS).map(([e, [n]]) => chip('estado', e, f.estado === e, n)).join('')}</div></div>
+        <div class="frow"><span class="flabel">Semana</span><div class="chips">
+          <button class="chip" data-nav="-7" title="Semana anterior">◀</button>
+          <button class="chip ${f.semana === lunes(hoyS) ? 'on' : ''}" data-nav="0">Esta semana</button>
+          <button class="chip" data-nav="7" title="Semana siguiente">▶</button>
+          <span class="mk-semtxt"><b>${semTxt}</b></span></div></div>
+        <div class="frow"><span class="flabel">Resumen</span><div class="chips">${chip('per', 'semana', f.periodo === 'semana', 'Semana')}${chip('per', 'mes', f.periodo === 'mes', 'Mes')}${chip('per', 'todo', f.periodo === 'todo', 'Todo')}</div></div>
         ${asesor ? '' : `<div class="frow"><span class="flabel">Responsable</span><select id="mk-resp" style="max-width:320px"><option value="">Todos</option>${resps.map((r) => `<option ${f.resp === r ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></div>`}
-        <p class="muted" style="margin:4px 0 0;font-size:.8rem"><b>Cumplido</b>: avance 100 %. <b>En proceso</b>: aún dentro de la fecha límite. <b>Bajo</b>: pasó la fecha límite sin cumplirse. El <b>cumplimiento</b> es el promedio del avance de las tareas que ya debían estar listas (cumplidas o vencidas): <b>cumplido</b> si todo está listo, <b>en proceso</b> con 60 % o más (o al día con tareas aún a tiempo), <b>bajo</b> con menos de 60 %.</p>
+        <p class="muted" style="margin:4px 0 0;font-size:.8rem">${adm ? 'Toca <b>＋</b> en un día para asignarle una actividad. ' : ''}El responsable marca <b>Iniciada</b>, <b>En proceso</b> o <b>Finalizada</b>. Evaluación: <b>Cumplido</b> si se finalizó · <b>En proceso</b> mientras no pase su día · <b>Bajo</b> si pasó el día sin finalizarse. El <b>cumplimiento</b> promedia el avance (iniciada 25 %, en proceso 50 %, finalizada 100 %) de las actividades que ya debían estar listas.</p>
       </div>
 
       <div class="kpis">
-        <div class="kpi card"><div class="label">Cumplimiento</div><div class="value">${pct(k.cumpl)}</div><div class="sub">${kN ? badge(kN) : 'Sin tareas'}${k.n ? ` · avance general ${pct(k.prom)}` : ''}</div></div>
-        <div class="kpi card"><div class="label">Cumplidas</div><div class="value">${k.c}</div><div class="sub">de ${k.n} tareas</div></div>
+        <div class="kpi card"><div class="label">Cumplimiento ${perTxt}</div><div class="value">${pct(k.cumpl)}</div><div class="sub">${kN ? badge(kN) : 'Sin actividades'}${k.n ? ` · avance general ${pct(k.prom)}` : ''}</div></div>
+        <div class="kpi card"><div class="label">Cumplidas</div><div class="value">${k.c}</div><div class="sub">de ${k.n} actividades</div></div>
         <div class="kpi card"><div class="label">En proceso</div><div class="value">${k.p}</div><div class="sub">a tiempo</div></div>
-        <div class="kpi card"><div class="label">Bajo</div><div class="value" style="${k.b ? 'color:var(--bad)' : ''}">${k.b}</div><div class="sub">vencidas sin cumplir</div></div>
+        <div class="kpi card"><div class="label">Bajo</div><div class="value" style="${k.b ? 'color:var(--bad)' : ''}">${k.b}</div><div class="sub">pasó su día sin finalizarse</div></div>
       </div>
 
-      ${asesor || porResp.length < 2 ? '' : `<div class="card" style="margin-bottom:16px"><h2>Por responsable</h2><div style="overflow-x:auto"><table class="mini">
-        <thead><tr><th class="nosort">Responsable</th><th class="nosort num">Tareas</th><th class="nosort num">Cumplidas</th><th class="nosort num">En proceso</th><th class="nosort num">Bajo</th><th class="nosort" style="min-width:160px">Cumplimiento</th><th class="nosort"></th></tr></thead>
+      <div class="card" style="margin-bottom:16px">
+        <h2>Semana del ${semTxt}</h2>
+        ${!cargadoUna && A().tareasActivas() ? '<p class="muted">Cargando actividades…</p>' : `<div class="mk-cal">${dias.map((d, i) => { const ts = enSemana.filter((t) => t.vence === d).sort((a, b) => a.titulo.localeCompare(b.titulo, 'es'));
+          return `<div class="mk-dia ${d === hoyS ? 'hoy' : ''} ${d < hoyS ? 'pasado' : ''}">
+            <div class="mk-dia-head"><span><b>${SEMANA[i]}</b> <span class="muted">${fecha(d).getDate()} ${MESES[fecha(d).getMonth()]}</span>${d === hoyS ? ' <span class="badge info">Hoy</span>' : ''}</span>${adm && !guardando ? `<button class="small mk-mas" data-nueva="${d}" title="Asignar actividad el ${SEMANA[i].toLowerCase()}">＋</button>` : ''}</div>
+            ${ts.map(tarjeta).join('') || '<div class="muted mk-vacio">—</div>'}
+          </div>`; }).join('')}</div>`}
+      </div>
+
+      ${atrasadas.length ? `<div class="card" style="margin-bottom:16px"><h2>Pendientes de semanas anteriores</h2><p class="muted" style="margin-top:0;font-size:.85rem">Actividades cuyo día ya pasó y no se finalizaron.</p>
+        <div class="mk-lista">${atrasadas.map((t) => `<div class="mk-fila"><span class="mk-fila-f"><b>${esc(fmt(t.vence))}</b></span>${tarjeta(t)}</div>`).join('')}</div></div>` : ''}
+
+      ${asesor || porResp.length < 2 ? '' : `<div class="card" style="margin-bottom:16px"><h2>Por responsable <span class="muted" style="font-weight:400;font-size:.85rem">· ${perTxt}</span></h2><div style="overflow-x:auto"><table class="mini">
+        <thead><tr><th class="nosort">Responsable</th><th class="nosort num">Actividades</th><th class="nosort num">Cumplidas</th><th class="nosort num">En proceso</th><th class="nosort num">Bajo</th><th class="nosort" style="min-width:160px">Cumplimiento</th><th class="nosort"></th></tr></thead>
         <tbody>${porResp.map((x) => { const nv = nivel(x); return `<tr><td><a href="#marketing" data-fresp="${esc(x.r)}">${esc(x.r)}</a></td><td class="num">${x.n}</td><td class="num">${x.c}</td><td class="num">${x.p}</td><td class="num">${x.b}</td><td>${x.cumpl == null ? '<span class="muted">aún a tiempo</span>' : `${barra(x.cumpl, nv)} <span class="muted">${pct(x.cumpl)}</span>`}</td><td>${nv ? badge(nv) : ''}</td></tr>`; }).join('')}</tbody>
-      </table></div></div>`}
+      </table></div></div>`}`;
 
-      <div class="card">
-        <h2>Cronograma</h2>
-        ${!cargadoUna && A().tareasActivas() ? '<p class="muted">Cargando tareas…</p>' : vis.length ? [...semanas.entries()].map(([key, ts]) => { const r = resumen(ts), nv = nivel(r); return `
-          <div class="mk-sem ${key === semHoy ? 'actual' : ''}">
-            <div class="mk-sem-head"><b>${semLabel(key)}</b>${key === semHoy ? ' <span class="badge info">Esta semana</span>' : ''} <span class="muted">· ${ts.length} ${ts.length === 1 ? 'tarea' : 'tareas'}${r.cumpl == null ? '' : ` · cumplimiento ${pct(r.cumpl)}`}</span> ${nv ? badge(nv) : ''}</div>
-            <div style="overflow-x:auto"><table class="mini mk-tabla"><tbody>${ts.map((t) => { const e = estadoDe(t), v = avance(t), dias = t.vence ? Math.round((fecha(t.vence) - fecha(hoyS)) / 864e5) : null; return `
-              <tr class="${e}">
-                <td class="mk-fecha"><b>${esc(fmt(t.vence))}</b>${e !== 'cumplido' && dias != null ? `<div class="muted" style="font-size:.75rem">${dias < 0 ? `venció hace ${-dias} d` : dias === 0 ? 'vence hoy' : `faltan ${dias} d`}</div>` : ''}</td>
-                <td><b>${esc(t.titulo)}</b>${t.descripcion ? `<div class="muted" style="font-size:.8rem">${esc(t.descripcion)}</div>` : ''}${t.nota ? `<div style="font-size:.8rem">📝 ${esc(t.nota)}</div>` : ''}</td>
-                ${asesor ? '' : `<td class="mk-resp">${esc(t.responsable || 'Sin asignar')}</td>`}
-                <td class="mk-av">${barra(v, e)} <span class="muted">${v} %</span></td>
-                <td class="mk-est">${badge(e)}${e === 'cumplido' && t.cumplidoEl && t.vence && t.cumplidoEl > t.vence ? '<div class="muted" style="font-size:.75rem">fuera de fecha</div>' : ''}</td>
-                <td class="mk-acc">${puedeAvance(t) ? `<button class="small" data-avance="${esc(t.id)}">Avance</button>` : ''}${admin && !guardando ? ` <button class="small" data-editar="${esc(t.id)}">✎</button> <button class="small danger" data-borrar="${esc(t.id)}" title="Eliminar">🗑</button>` : ''}</td>
-              </tr>`; }).join('')}</tbody></table></div>
-          </div>`; }).join('') : `<p class="muted" style="margin:0">${todas.length ? 'No hay tareas con estos filtros.' : admin ? 'Todavía no hay tareas. Crea la primera con “+ Nueva tarea”.' : 'Todavía no tienes tareas de marketing.'}</p>`}
-      </div>`;
-
-    $$('[data-mes]', raiz).forEach((b) => b.onclick = () => { f.mes = b.dataset.mes; pintar(); });
-    $$('[data-estado]', raiz).forEach((b) => b.onclick = () => { f.estado = b.dataset.estado; pintar(); });
+    $$('[data-nav]', raiz).forEach((b) => b.onclick = () => { const n = Number(b.dataset.nav); f.semana = n ? mas(f.semana, n) : lunes(hoy()); pintar(); });
+    $$('[data-per]', raiz).forEach((b) => b.onclick = () => { f.periodo = b.dataset.per; pintar(); });
     $$('[data-fresp]', raiz).forEach((a) => a.onclick = (e) => { e.preventDefault(); f.resp = a.dataset.fresp === '(Sin asignar)' ? '' : a.dataset.fresp; pintar(); });
     const sr = $('#mk-resp', raiz); if (sr) sr.onchange = () => { f.resp = sr.value; pintar(); };
-    const nb = $('#mk-nueva', raiz); if (nb) nb.onclick = () => dlgTarea(null, todas);
     const porId = (id) => todas.find((t) => t.id === id);
-    $$('[data-avance]', raiz).forEach((b) => b.onclick = () => dlgAvance(porId(b.dataset.avance)));
+    $$('[data-nueva]', raiz).forEach((b) => b.onclick = () => dlgTarea(null, todas, b.dataset.nueva));
+    $$('[data-marcar]', raiz).forEach((b) => b.onclick = () => dlgEstado(porId(b.dataset.marcar)));
     $$('[data-editar]', raiz).forEach((b) => b.onclick = () => dlgTarea(porId(b.dataset.editar), todas));
     $$('[data-borrar]', raiz).forEach((b) => b.onclick = () => { const t = porId(b.dataset.borrar);
-      if (t && confirm(`¿Eliminar la tarea "${t.titulo}"? No se puede deshacer.`)) guardar((l) => l.filter((x) => x.id !== t.id), `Marketing: elimina "${t.titulo}"`, 'Tarea eliminada'); });
+      if (t && confirm(`¿Eliminar la actividad "${t.titulo}"? No se puede deshacer.`)) guardar((xs) => xs.filter((x) => x.id !== t.id), `Marketing: elimina "${t.titulo}"`, 'Actividad eliminada'); });
   }
 
-  function dlgTarea(t, todas) {
-    const x = t || { titulo: '', descripcion: '', responsable: '', vence: '', avance: 0 };
+  const conProgreso = (p) => ({ progreso: p, avance: PROG[p][1], estado: p === 'finalizada' ? 'hecho' : p === 'pendiente' ? 'pendiente' : 'progreso' });
+
+  // Nueva actividad (desde el ＋ de un día) o edición; el día se elige entre los de esa semana
+  function dlgTarea(t, todas, dia) {
+    const x = t || { titulo: '', descripcion: '', responsable: f.resp || '', vence: dia };
+    const sem = lunes(x.vence), opts = Array.from({ length: 7 }, (_, i) => mas(sem, i));
     window.openDialog({
-      title: t ? 'Editar tarea de marketing' : 'Nueva tarea de marketing',
+      title: t ? 'Editar actividad' : `Nueva actividad · ${SEMANA[(fecha(x.vence).getDay() + 6) % 7]} ${fecha(x.vence).getDate()} ${MESES[fecha(x.vence).getMonth()]}`,
       body: `<div class="form-grid">
-        <div class="full"><label for="mk-t">Tarea</label><input id="mk-t" name="titulo" required maxlength="140" value="${esc(x.titulo)}"></div>
+        <div class="full"><label for="mk-t">Actividad</label><input id="mk-t" name="titulo" required maxlength="140" value="${esc(x.titulo)}"></div>
         <div class="full"><label for="mk-d">Descripción</label><textarea id="mk-d" name="descripcion" rows="2" maxlength="500">${esc(x.descripcion)}</textarea></div>
         <div><label for="mk-r">Responsable</label><input id="mk-r" name="responsable" list="mk-rl" required value="${esc(x.responsable)}" placeholder="Usuario de la app"><datalist id="mk-rl">${responsables(todas).map((r) => `<option value="${esc(r)}">`).join('')}</datalist></div>
-        <div><label for="mk-v">Fecha límite</label><input id="mk-v" name="vence" type="date" required value="${esc(x.vence)}"></div>
-        <div><label for="mk-a">Avance (%)</label><input id="mk-a" name="avance" type="number" min="0" max="100" step="5" value="${avance(x)}"></div>
+        <div><label for="mk-v">Día</label><select id="mk-v" name="vence">${opts.map((d, i) => `<option value="${d}" ${d === x.vence ? 'selected' : ''}>${SEMANA[i]} ${fecha(d).getDate()} ${MESES[fecha(d).getMonth()]}</option>`).join('')}</select></div>
+        ${t ? '' : `<div class="full"><label for="mk-rep">Repetir</label><select id="mk-rep" name="repetir"><option value="0">Solo este día</option><option value="1">También la semana siguiente</option><option value="3">También las 3 semanas siguientes</option><option value="7">También las 7 semanas siguientes</option></select></div>`}
       </div>
-      <p class="muted" style="font-size:.8rem;margin:8px 0 0">Si el responsable es un usuario con rol Asesor, verá la tarea y podrá actualizar su avance. Si no tiene usuario, el avance lo actualiza el administrador.</p>`,
+      <p class="muted" style="font-size:.8rem;margin:8px 0 0">Si el responsable es un usuario con rol Asesor, verá la actividad y podrá marcar si la inició, si está en proceso o si la finalizó. Si no tiene usuario, lo marca el administrador.</p>`,
       onSubmit: (fd) => {
         const titulo = fd.titulo.trim(), responsable = fd.responsable.trim();
-        if (!titulo || !responsable || !fd.vence) return 'Completa la tarea, el responsable y la fecha límite.';
-        const datos = { titulo, descripcion: fd.descripcion.trim(), responsable, vence: fd.vence, avance: Math.max(0, Math.min(100, Number(fd.avance) || 0)), actualizado: new Date().toISOString() };
-        datos.estado = datos.avance >= 100 ? 'hecho' : datos.avance > 0 ? 'progreso' : 'pendiente';
-        if (t) guardar((l) => l.map((y) => (y.id === t.id ? { ...y, ...datos } : y)), `Marketing: edita "${titulo}"`, 'Tarea actualizada');
-        else guardar((l) => [...l, { id: `mk-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, area: 'marketing', creadoPor: yo(), creado: new Date().toISOString(), ...datos }],
-          `Marketing: asigna "${titulo}" a ${responsable}`, `Tarea asignada a ${responsable}`);
+        if (!titulo || !responsable || !fd.vence) return 'Completa la actividad y el responsable.';
+        const datos = { titulo, descripcion: fd.descripcion.trim(), responsable, vence: fd.vence, actualizado: new Date().toISOString() };
+        if (t) { guardar((xs) => xs.map((y) => (y.id === t.id ? { ...y, ...datos } : y)), `Marketing: edita "${titulo}"`, 'Actividad actualizada'); return; }
+        const veces = 1 + (Number(fd.repetir) || 0), base = Date.now().toString(36);
+        const nuevas = Array.from({ length: veces }, (_, i) => ({ id: `mk-${base}-${i}-${Math.random().toString(36).slice(2, 6)}`, area: 'marketing', creadoPor: yo(), creado: new Date().toISOString(),
+          ...datos, vence: mas(fd.vence, 7 * i), ...conProgreso('pendiente') }));
+        guardar((xs) => [...xs, ...nuevas], `Marketing: asigna "${titulo}" a ${responsable}`, veces > 1 ? `${veces} actividades asignadas a ${responsable}` : `Actividad asignada a ${responsable}`);
       },
     });
   }
 
-  function dlgAvance(t) {
+  // El responsable marca el estado de su actividad
+  function dlgEstado(t) {
     if (!t) return;
+    const actual = progDe(t);
     window.openDialog({
-      title: `Avance · ${t.titulo}`,
-      body: `<p class="muted" style="margin-top:0">Fecha límite: <b>${esc(fmt(t.vence))}</b> · Responsable: <b>${esc(t.responsable)}</b></p>
-        <label for="mk-av">Avance: <b id="mk-avv">${avance(t)} %</b></label>
-        <input id="mk-av" name="avance" type="range" min="0" max="100" step="5" value="${avance(t)}" style="width:100%">
-        <div class="chips" style="margin:8px 0">${[0, 25, 50, 75, 100].map((v) => `<button type="button" class="chip" data-v="${v}">${v === 100 ? 'Cumplida (100 %)' : `${v} %`}</button>`).join('')}</div>
-        <label for="mk-n">Nota (opcional)</label><input id="mk-n" name="nota" maxlength="200" value="${esc(t.nota || '')}">`,
-      onOpen: (b) => { const r = $('#mk-av', b), out = $('#mk-avv', b);
-        r.oninput = () => { out.textContent = `${r.value} %`; };
-        $$('[data-v]', b).forEach((c) => c.onclick = () => { r.value = c.dataset.v; r.oninput(); }); },
+      title: t.titulo,
+      ok: 'Guardar estado',
+      body: `<p class="muted" style="margin-top:0">Día: <b>${esc(fmt(t.vence))}</b> · Responsable: <b>${esc(t.responsable)}</b></p>
+        <div class="mk-opciones">${Object.entries(PROG).map(([p, [n, v, ic]]) => `<label class="mk-op ${p}"><input type="radio" name="progreso" value="${p}" ${p === actual ? 'checked' : ''}><span>${ic} ${n}</span><small class="muted">${v} %</small></label>`).join('')}</div>
+        <label for="mk-n" style="margin-top:10px;display:block">Nota (opcional)</label><input id="mk-n" name="nota" maxlength="200" value="${esc(t.nota || '')}" placeholder="Ej.: falta la aprobación del diseño">`,
       onSubmit: (fd) => {
-        const v = Math.max(0, Math.min(100, Number(fd.avance) || 0));
-        const cambios = { avance: v, nota: fd.nota.trim(), estado: v >= 100 ? 'hecho' : v > 0 ? 'progreso' : 'pendiente', actualizado: new Date().toISOString(), ...(v >= 100 && !t.cumplidoEl ? { cumplidoEl: hoy() } : {}) };
-        guardar((l) => l.map((y) => (y.id === t.id ? { ...y, ...cambios } : y)), `Marketing: "${t.titulo}" al ${v} %`, v >= 100 ? 'Tarea cumplida' : `Avance actualizado a ${v} %`);
+        const p = PROG[fd.progreso] ? fd.progreso : actual;
+        const cambios = { ...conProgreso(p), nota: fd.nota.trim(), actualizado: new Date().toISOString(),
+          cumplidoEl: p === 'finalizada' ? (t.cumplidoEl || hoy()) : '', ...(p !== 'pendiente' && !t.iniciadoEl ? { iniciadoEl: hoy() } : {}) };
+        guardar((xs) => xs.map((y) => (y.id === t.id ? { ...y, ...cambios } : y)), `Marketing: "${t.titulo}" → ${PROG[p][0]}`, `Marcada como ${PROG[p][0].toLowerCase()}`);
       },
     });
   }
