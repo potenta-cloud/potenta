@@ -422,5 +422,9 @@ tr.grupo-row td { background: var(--surface-2); border-top: 2px solid var(--bord
 .mk-bar span.cumplido { background: var(--ok); }
 .mk-bar span.proceso { background: var(--warn); }
 .mk-bar span.bajo { background: var(--bad); }
-@media (max-width: 1100px) { .mk-cal { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.mk-largas-tit { font-size: .85rem; margin: 0 0 6px; }
+.mk-largas { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+.mk-act.larga { background: var(--accent-soft); }
+.mk-op.no { opacity: .45; cursor: not-allowed; }
+@media (max-width: 1100px) { .mk-cal { grid-template-columns: repeat(4, minmax(0, 1fr)); } .mk-largas { grid-template-columns: 1fr; } .mk-larga { grid-column: 1 / -1 !important; } }
 @media (max-width: 700px) { .mk-cal { grid-template-columns: 1fr; } .mk-dia { min-height: 0; } .mk-fila { grid-template-columns: 1fr; } }
