@@ -386,3 +386,24 @@ body.sin-sesion #app { flex: 1; display: flex; align-items: center; justify-cont
 .sleg i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-left: 6px; }
 tr.sel td { background: var(--accent-soft); }
 tr.grupo-row td { background: var(--surface-2); border-top: 2px solid var(--border); }
+
+/* Marketing: cronograma */
+.mk-sem { margin-top: 14px; }
+.mk-sem:first-of-type { margin-top: 4px; }
+.mk-sem-head { padding: 8px 10px; background: var(--surface-2); border-radius: 8px; margin-bottom: 4px; }
+.mk-sem.actual .mk-sem-head { box-shadow: inset 4px 0 0 var(--brand); }
+.mk-tabla { width: 100%; min-width: 680px; table-layout: fixed; }
+.mk-tabla td { vertical-align: top; overflow-wrap: anywhere; }
+.mk-resp { width: 150px; }
+.mk-av { width: 170px; }
+.mk-est { width: 120px; }
+.mk-tabla tr.bajo td:first-child { box-shadow: inset 3px 0 0 var(--bad); }
+.mk-tabla tr.proceso td:first-child { box-shadow: inset 3px 0 0 var(--warn); }
+.mk-tabla tr.cumplido td:first-child { box-shadow: inset 3px 0 0 var(--ok); }
+.mk-fecha { white-space: nowrap; width: 110px; }
+.mk-acc { white-space: nowrap; text-align: right; width: 175px; }
+.mk-bar { display: inline-block; vertical-align: middle; width: 110px; height: 8px; background: var(--surface-2); border-radius: 4px; overflow: hidden; }
+.mk-bar span { display: block; height: 100%; background: var(--muted); }
+.mk-bar span.cumplido { background: var(--ok); }
+.mk-bar span.proceso { background: var(--warn); }
+.mk-bar span.bajo { background: var(--bad); }

@@ -38,10 +38,11 @@
   });
 
   // ---------- Vistas ----------
-  // Comercial y HubSpot: todos (el asesor solo recibe sus negocios). Actualizar datos y Usuarios: solo administradores.
+  // Comercial, HubSpot y Marketing: todos (el asesor solo recibe lo suyo). Actualizar datos y Usuarios: solo administradores.
   const views = {
     comercial: () => window.renderComercial($('#app')),
     hubspot: () => window.renderHubspot($('#app')),
+    marketing: () => window.renderMarketing($('#app')),
     importar: () => window.renderImportar($('#app')),
     usuarios: () => window.renderUsuarios($('#app')),
   };
@@ -91,6 +92,7 @@
   };
 
   window.openDialog = openDialog;
+  window.toast = toast;
   window.addEventListener('hashchange', render);
   $('#app').innerHTML = '<p class="muted" style="margin-top:32px">Cargando…</p>';
   A().restaurar().finally(render);
@@ -99,8 +101,9 @@
   // No refresca en Actualizar datos ni en Usuarios, para no perder lo que se esté escribiendo.
   let ultimoRefresco = Date.now();
   async function refrescar() {
-    if (document.hidden || dlg.open || !['comercial', 'hubspot'].includes(currentView()) || Date.now() - ultimoRefresco < 20000) return;
+    if (document.hidden || dlg.open || !['comercial', 'hubspot', 'marketing'].includes(currentView()) || Date.now() - ultimoRefresco < 20000) return;
     ultimoRefresco = Date.now();
+    if (currentView() === 'marketing') { window.refrescarMarketing?.(); return; }
     if (await A().refrescar()) render();
   }
   document.addEventListener('visibilitychange', refrescar);
