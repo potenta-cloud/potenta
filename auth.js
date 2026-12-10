@@ -71,6 +71,10 @@
   const equipoDe = (d) => ((d?.equipo || []).length ? d.equipo : EQUIPO_BASE).filter((x) => x.asesor && x.cargo);
   // Nombres (normalizados) cuyos datos puede ver un asesor: los suyos; el asesor comercial también los de su
   // proceso y el líder los de todo el equipo comercial
+  // Áreas que ve un asesor (el administrador y el lector ven todo). Sin área guardada: Comercial (Comercial y HubSpot)
+  const AREAS = { comercial: ['comercial', 'hubspot'], marketing: ['marketing'], ambas: ['comercial', 'hubspot', 'marketing'] };
+  const areaDe = (c) => (c?.rol === 'asesor' ? (AREAS[c.area] ? c.area : 'comercial') : 'todas');
+  const vistasDe = (c) => (c?.rol === 'asesor' ? AREAS[areaDe(c)] : AREAS.ambas);
   function alcance(d, asesor) {
     const eq = equipoDe(d), yo = eq.find((x) => normNombre(x.asesor) === normNombre(asesor));
     const ver = new Set([normNombre(asesor)]);
@@ -169,7 +173,7 @@
     archivo = j; raw = llave; datos = abierto.datos; cuentas = abierto.cuentas;
     porciones = abierto.porciones; tareasToken = abierto.tareasToken; miPid = entrada?.p || null;
     if (!tareasToken) tareas = abierto.tareas; // sin repositorio de tareas: van dentro del archivo principal
-    sesion = { usuario: c.usuario, rol: c.rol, asesor: c.asesor || '' };
+    sesion = { usuario: c.usuario, rol: c.rol, asesor: c.asesor || '', area: areaDe(c) };
   }
 
   async function iniciar(usuario, clave, recordar) {
@@ -266,8 +270,11 @@
       if (!c) { c = { usuario: nombre, rol: 'lector', creado: new Date().toISOString().slice(0, 10) }; cs.push(c); }
       if (a.rol) c.rol = a.rol;
       if (a.asesor !== undefined) c.asesor = a.asesor;
-      if (c.rol !== 'asesor') delete c.asesor;
-      if (c.rol === 'asesor' && !c.asesor) throw new Error(`Elige a qué asesor de SAP corresponde "${nombre}".`);
+      if (a.area !== undefined) c.area = a.area;
+      if (c.rol !== 'asesor') { delete c.asesor; delete c.area; }
+      else if (!AREAS[c.area]) c.area = 'comercial';
+      if (c.rol === 'asesor' && c.area === 'marketing') delete c.asesor; // solo Marketing: no recibe datos comerciales
+      if (c.rol === 'asesor' && c.area !== 'marketing' && !c.asesor) throw new Error(`Elige a qué asesor de SAP corresponde "${nombre}".`);
       const cruza = !rolAntes || (rolAntes === 'asesor') !== (c.rol === 'asesor');
       if (cruza && !a.clave) throw new Error('Para cambiar entre Asesor y otro rol hay que definir una contraseña nueva.');
       const id = await idUsuario(nombre);
@@ -293,12 +300,13 @@
       if (!c) continue;
       // Sus filas: las de su asesor de SAP y, si es asesor comercial o líder, las de su equipo (alcance).
       // Negocios de HubSpot: los que tienen como propietario o copropietario a alguien de su alcance
-      const ver = alcance(d, c.asesor), suyo = (r) => ver.has(normNombre(r.asesor));
+      // Un usuario solo de Marketing no recibe datos comerciales ni de HubSpot
+      const ves = vistasDe(c), ver = ves.includes('comercial') ? alcance(d, c.asesor) : new Set(), suyo = (r) => ver.has(normNombre(r.asesor));
       const palabras = (k) => k.split(' ').filter((w) => w.length > 2 && !w.endsWith('.'));
       const verW = [...ver].map(palabras).filter((w) => w.length > 1);
       const nombreEn = (n) => { const k = normNombre(n); if (!k) return false; if (ver.has(k)) return true;
         const w = palabras(k); return w.length > 1 && verW.some((v) => w.every((x) => v.includes(x)) || v.every((x) => w.includes(x))); };
-      const suyoN = (r) => nombreEn(r.propietario) || nombreEn(r.copropietario);
+      const suyoN = (r) => ves.includes('hubspot') && (nombreEn(r.propietario) || nombreEn(r.copropietario));
       cajas[pid] = await cifrarJSON({
         generado, corte, cuentas: [c], tareasToken: tt,
         tareas: ts.filter((t) => normUsuario(t.responsable) === normUsuario(usuario)),
@@ -447,6 +455,8 @@
     sesion: () => sesion,
     esAdmin: () => sesion?.rol === 'admin',
     esAsesor: () => sesion?.rol === 'asesor',
+    // Pestañas que puede ver el usuario: comercial, hubspot, marketing
+    vistas: () => (sesion ? vistasDe(sesion) : []),
     equipoBase: () => EQUIPO_BASE.map((x) => ({ ...x })),
     metasCarteraBase: () => METAS_CARTERA_BASE.map((x) => ({ ...x })),
     metasCarteraDe,

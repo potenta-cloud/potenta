@@ -47,9 +47,11 @@
     usuarios: () => window.renderUsuarios($('#app')),
   };
   const soloAdmin = ['importar', 'usuarios'];
+  // Según el área del usuario (Usuarios → Área): el asesor ve Comercial y HubSpot, solo Marketing, o las tres
+  const permitida = (v) => views[v] && (soloAdmin.includes(v) ? A().esAdmin() : A().vistas().includes(v));
   function currentView() {
     const v = location.hash.slice(1);
-    return views[v] && (!soloAdmin.includes(v) || A().esAdmin()) ? v : 'comercial';
+    return permitida(v) ? v : A().vistas()[0] || 'comercial';
   }
 
   function render() {
@@ -65,8 +67,9 @@
   // Menú de sesión: usuario actual y opciones de administrador
   function actualizarMenuSesion() {
     const s = A().sesion();
-    $('#menu-usuario').textContent = s ? `${s.usuario} · ${{ admin: 'Administrador', lector: 'Lector', asesor: `Asesor (${s.asesor})` }[s.rol] || s.rol}` : '';
+    $('#menu-usuario').textContent = s ? `${s.usuario} · ${{ admin: 'Administrador', lector: 'Lector', asesor: s.area === 'marketing' ? 'Marketing' : `Asesor (${s.asesor})` }[s.rol] || s.rol}` : '';
     $$('[data-admin]').forEach((el) => { el.hidden = !A().esAdmin(); });
+    $$('#tabs a[data-view]').forEach((a) => { if (!soloAdmin.includes(a.dataset.view)) a.hidden = !A().vistas().includes(a.dataset.view); });
   }
 
   // ---------- Menú ----------
