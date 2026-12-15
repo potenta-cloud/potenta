@@ -174,7 +174,7 @@
     archivo = j; raw = llave; datos = abierto.datos; cuentas = abierto.cuentas;
     porciones = abierto.porciones; tareasToken = abierto.tareasToken; miPid = entrada?.p || null;
     if (!tareasToken) tareas = abierto.tareas; // sin repositorio de tareas: van dentro del archivo principal
-    sesion = { usuario: c.usuario, rol: c.rol, asesor: c.asesor || '', area: areaDe(c) };
+    sesion = { usuario: c.usuario, rol: c.rol, asesor: c.asesor || '', area: areaDe(c), tecnico: c.rol === 'asesor' && !!c.tecnico };
   }
 
   async function iniciar(usuario, clave, recordar) {
@@ -272,7 +272,8 @@
       if (a.rol) c.rol = a.rol;
       if (a.asesor !== undefined) c.asesor = a.asesor;
       if (a.area !== undefined) c.area = a.area;
-      if (c.rol !== 'asesor') { delete c.asesor; delete c.area; }
+      if (a.tecnico !== undefined) { if (a.tecnico) c.tecnico = true; else delete c.tecnico; } // técnico de campo: ve sus visitas
+      if (c.rol !== 'asesor') { delete c.asesor; delete c.area; delete c.tecnico; }
       else if (!AREAS[c.area]) c.area = 'comercial';
       if (c.rol === 'asesor' && c.area === 'marketing') delete c.asesor; // solo Marketing: no recibe datos comerciales
       if (c.rol === 'asesor' && c.area !== 'marketing' && !c.asesor) throw new Error(`Elige a qué asesor de SAP corresponde "${nombre}".`);

@@ -426,6 +426,12 @@ tr.grupo-row td { background: var(--surface-2); border-top: 2px solid var(--bord
 .mk-largas { display: grid; grid-template-columns: repeat(var(--mk-cols, 5), minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
 .mk-act.larga { background: var(--accent-soft); }
 .mk-op.no { opacity: .45; cursor: not-allowed; }
+/* Visitas de campo */
+.mk-check { display: flex; align-items: center; gap: 6px; font-size: .8rem; font-weight: 500; margin-top: 4px; cursor: pointer; white-space: nowrap; }
+.mk-check input { width: auto; margin: 0; }
+.mk-prog.vc-visita { color: var(--warn); }
+.mk-prog.vc-reagendado { color: var(--info); }
+.mk-prog.vc-finalizado { color: var(--ok); }
 .mk-print { display: none; }
 @media print {
   /* Reporte de Tareas: solo se imprime el reporte armado (no el calendario) */

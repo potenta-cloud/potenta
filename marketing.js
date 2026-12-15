@@ -1,4 +1,4 @@
-/* Potenta · Tareas (Marketing / actividades): calendario semanal de lunes a viernes.
+/* Potenta · Tareas (Marketing / actividades) y Visitas de campo de los técnicos: calendarios semanales de lunes a viernes.
  * El administrador elige el día de la semana y le asigna la actividad a un responsable; el responsable marca si la
  * inició, si está en proceso o si la finalizó. Cada actividad se evalúa: cumplido (finalizada), en proceso (aún es su
  * día o no ha llegado) o bajo (pasó el día sin finalizarse). Una tarea larga va de un día de inicio a una fecha de cierre:
@@ -56,7 +56,7 @@
   const badge = (k) => `<span class="badge ${ESTADOS[k][1]}">${ESTADOS[k][0]}</span>`;
   const barra = (v, k) => `<div class="mk-bar" title="${pct(v)}"><span class="${k}" style="width:${v}%"></span></div>`;
 
-  const f = { resp: '', semana: null, periodo: 'semana' };
+  const f = { resp: '', semana: null, periodo: 'semana', modo: 'act', tec: '' }; // modo: 'act' actividades · 'campo' visitas de campo
   let guardando = false, cargadoUna = false, cargando = false;
   let raiz = null;
   let repHTML = ''; // reporte armado para imprimir (se vuelve a pintar si la pantalla se refresca mientras se imprime)
@@ -94,6 +94,8 @@
 
   function pintar() {
     if (!raiz || location.hash.slice(1) !== 'marketing') return;
+    if (!f.semana) f.semana = lunes(hoy());
+    if (f.modo === 'campo' && esTecnico()) return pintarCampo();
     const todas = A().tareas().filter((t) => t.area === 'marketing');
     const asesor = A().esAsesor(), adm = admin(), hoyS = hoy();
     if (!f.semana) f.semana = lunes(hoyS);
@@ -135,6 +137,7 @@
         <span class="head-actions">${guardando ? '<span class="muted">Guardando…</span> ' : ''}${adm ? '<button class="small-btn" id="mk-pdf" title="Reporte para imprimir o guardar en PDF: indicadores y detalle de tareas sin finalizar, por área y responsable">🖨 Reporte PDF</button>' : ''}</span></div>
       ${!A().tareasActivas() && !adm ? '<div class="card" style="margin-bottom:16px"><p class="muted" style="margin:0">El administrador aún no activó las tareas compartidas.</p></div>' : ''}
       <div class="card filtros">
+        ${modoChips()}
         <div class="frow"><span class="flabel">Semana</span><div class="chips">
           <button class="chip" data-nav="-7" title="Semana anterior">◀</button>
           <button class="chip ${f.semana === lunes(hoyS) ? 'on' : ''}" data-nav="0">Esta semana</button>
@@ -174,6 +177,7 @@
 
     $$('[data-nav]', raiz).forEach((b) => b.onclick = () => { const n = Number(b.dataset.nav); f.semana = n ? mas(f.semana, n) : lunes(hoy()); pintar(); });
     $$('[data-per]', raiz).forEach((b) => b.onclick = () => { f.periodo = b.dataset.per; pintar(); });
+    $$('[data-modo]', raiz).forEach((b) => b.onclick = () => { f.modo = b.dataset.modo; pintar(); });
     $$('[data-fresp]', raiz).forEach((a) => a.onclick = (e) => { e.preventDefault(); f.resp = a.dataset.fresp === '(Sin asignar)' ? '' : a.dataset.fresp; pintar(); });
     const sr = $('#mk-resp', raiz); if (sr) sr.onchange = () => { f.resp = sr.value; pintar(); };
     const bp = $('#mk-pdf', raiz); if (bp) bp.onclick = dlgReporte;
@@ -196,31 +200,38 @@
   const tareasMk = () => A().tareas().filter((t) => t.area === 'marketing');
   function dlgReporte() {
     const resps = [...new Set(tareasMk().map((t) => t.responsable).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+    const tecs = [...new Set(visitas().map((t) => t.responsable).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
     const l = fecha(f.semana), d7 = fecha(mas(f.semana, 6));
     const semTxt = `${l.getDate()} ${MESES[l.getMonth()]} – ${d7.getDate()} ${MESES[d7.getMonth()]} ${d7.getFullYear()}`;
     window.openDialog({
-      title: 'Reporte PDF de tareas',
+      title: 'Reporte PDF',
       ok: 'Generar PDF',
       body: `<div class="form-grid">
-        <div><label for="rp-area">Área</label><select id="rp-area" name="area">${Object.entries(AREA_TXT).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
-        <div><label for="rp-resp">Responsable</label><select id="rp-resp" name="resp"></select></div>
+        <div class="full"><label for="rp-cont">Contenido</label><select id="rp-cont" name="cont"><option value="act">Actividades (marketing / comerciales)</option><option value="campo" ${f.modo === 'campo' ? 'selected' : ''}>Visitas de campo</option></select></div>
+        <div id="rp-area-box"><label for="rp-area">Área</label><select id="rp-area" name="area">${Object.entries(AREA_TXT).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
+        <div><label for="rp-resp" id="rp-resp-lbl">Responsable</label><select id="rp-resp" name="resp"></select></div>
         <div class="full"><label for="rp-per">Periodo</label><select id="rp-per" name="per">
           <option value="semana" ${f.periodo === 'semana' ? 'selected' : ''}>Semana del ${semTxt}</option>
           <option value="mes" ${f.periodo === 'mes' ? 'selected' : ''}>Mes de ${MESES_L[l.getMonth()]} ${l.getFullYear()}</option>
           <option value="todo" ${f.periodo === 'todo' ? 'selected' : ''}>Todo el cronograma</option></select></div>
       </div>
-      <p class="muted" style="font-size:.8rem;margin:8px 0 0">El área sale del usuario del responsable (Usuarios → Área que ve). Incluye los indicadores y el detalle de las tareas sin finalizar, también las de semanas anteriores.</p>`,
-      onOpen: (b) => { const ar = $('#rp-area', b), rs = $('#rp-resp', b);
-        const llenar = () => { const prev = rs.value || f.resp;
-          const lista = resps.filter((r) => ar.value === 'todas' || areasDe(r).includes(ar.value));
+      <p class="muted" style="font-size:.8rem;margin:8px 0 0" id="rp-ayuda"></p>`,
+      onOpen: (b) => { const co = $('#rp-cont', b), ar = $('#rp-area', b), rs = $('#rp-resp', b);
+        const llenar = () => { const campo = co.value === 'campo', prev = rs.value || (campo ? f.tec : f.resp);
+          $('#rp-area-box', b).hidden = campo; $('#rp-resp-lbl', b).textContent = campo ? 'Técnico' : 'Responsable';
+          $('#rp-ayuda', b).textContent = campo ? 'Incluye los indicadores (finalizadas, negocios creados, reagendadas) y el detalle de cada visita con su estado e informe, también las pendientes de semanas anteriores.'
+            : 'El área sale del usuario del responsable (Usuarios → Área que ve). Incluye los indicadores y el detalle de las tareas sin finalizar, también las de semanas anteriores.';
+          const lista = campo ? tecs : resps.filter((r) => ar.value === 'todas' || areasDe(r).includes(ar.value));
           rs.innerHTML = `<option value="">Todos</option>${lista.map((r) => `<option ${r === prev ? 'selected' : ''}>${esc(r)}</option>`).join('')}`; };
-        ar.onchange = llenar; llenar(); },
+        ar.onchange = llenar; co.onchange = () => { rs.value = ''; llenar(); }; llenar(); },
       onSubmit: (fd) => {
-        const html = reporte(tareasMk(), fd.area, fd.resp, fd.per);
-        if (!html) return 'No hay actividades para esa área, responsable y periodo.';
+        const campo = fd.cont === 'campo';
+        const html = campo ? reporteCampo(fd.resp, fd.per) : reporte(tareasMk(), fd.area, fd.resp, fd.per);
+        if (!html) return campo ? 'No hay visitas para ese técnico y periodo.' : 'No hay actividades para esa área, responsable y periodo.';
         repHTML = html; pintar();
         const perN = { semana: `semana ${semTxt}`, mes: `${MESES_L[l.getMonth()]} ${l.getFullYear()}`, todo: 'todo' }[fd.per];
-        setTimeout(() => imprimir(`Reporte de tareas - ${AREA_TXT[fd.area]}${fd.resp ? ` - ${fd.resp}` : ''} - ${perN}`), 100);
+        setTimeout(() => imprimir(campo ? `Reporte de visitas de campo${fd.resp ? ` - ${fd.resp}` : ''} - ${perN}`
+          : `Reporte de tareas - ${AREA_TXT[fd.area]}${fd.resp ? ` - ${fd.resp}` : ''} - ${perN}`), 100);
       },
     });
   }
@@ -342,6 +353,224 @@
         guardar((xs) => xs.map((y) => (y.id === t.id ? { ...y, ...cambios } : y)), `Marketing: "${t.titulo}" → ${PROG[p][0]}`, `Marcada como ${PROG[p][0].toLowerCase()}`);
       },
     });
+  }
+
+  // ---------- Visitas de campo (técnicos) ----------
+  // Cada visita: cliente, dirección, contacto, tipo, técnico (responsable) y día. El técnico marca
+  // Visita (cuando va) → Finalizado (con su informe y si se creó el negocio), o Reagendado (si el cliente
+  // la reagenda: motivo y nueva fecha; se crea la visita en esa fecha). Solo avanza; corregir es del administrador.
+  const VEST = { programada: ['Programada', '📅'], visita: ['Visita', '🚗'], reagendado: ['Reagendado', '↻'], finalizado: ['Finalizado', '✔'] };
+  const VSIGUE = { programada: ['visita', 'reagendado'], visita: ['finalizado', 'reagendado'], reagendado: [], finalizado: [] };
+  const TIPOS_V = ['Instalación', 'Mantenimiento', 'Diagnóstico', 'Garantía', 'Capacitación', 'Demostración', 'Otro'];
+  const esTecnico = () => !A().esAsesor() || !!A().sesion()?.tecnico; // admin y lector ven las visitas; el asesor solo si es técnico
+  const visitas = () => A().tareas().filter((t) => t.area === 'campo');
+  const vEstDe = (t) => (VEST[t.visita] ? t.visita : 'programada');
+  // Evaluación: cumplido (finalizada) · reagendada (no cuenta) · bajo (pasó su día sin finalizarse) · en proceso
+  const vEvalDe = (t) => (vEstDe(t) === 'finalizado' ? 'cumplido' : vEstDe(t) === 'reagendado' ? 'reagendado' : t.vence < hoy() ? 'bajo' : 'proceso');
+  const vBadge = (k) => (k === 'reagendado' ? '<span class="badge info">Reagendada</span>' : badge(k));
+  const vOpciones = (t) => (admin() ? Object.keys(VEST) : VSIGUE[vEstDe(t)] || []);
+  const vPuede = (t) => !guardando && (admin() || (A().tareasActivas() && A().puedeEditarTarea(t) && t.vence >= hoy() && vOpciones(t).length > 0));
+  const vResumen = (ts) => {
+    const n = ts.length, c = ts.filter((t) => vEvalDe(t) === 'cumplido').length, b = ts.filter((t) => vEvalDe(t) === 'bajo').length;
+    const rea = ts.filter((t) => vEvalDe(t) === 'reagendado').length, neg = ts.filter((t) => vEvalDe(t) === 'cumplido' && t.negocio).length;
+    return { n, c, b, rea, p: n - c - b - rea, neg, cumpl: c + b ? (c / (c + b)) * 100 : null };
+  };
+  const vNivel = (x) => (!x.n ? null : x.cumpl == null ? 'proceso' : x.cumpl >= 100 ? (x.p ? 'proceso' : 'cumplido') : x.cumpl >= 60 ? 'proceso' : 'bajo');
+  const tecnicos = (ts) => [...new Set([...A().cuentas().filter((c) => c.tecnico).map((c) => c.usuario), ...ts.map((t) => t.responsable)].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+  const modoChips = () => (esTecnico() ? `<div class="frow"><span class="flabel">Ver</span><div class="chips"><button class="chip ${f.modo === 'act' ? 'on' : ''}" data-modo="act">Actividades</button><button class="chip ${f.modo === 'campo' ? 'on' : ''}" data-modo="campo">🚗 Visitas de campo</button></div></div>` : '');
+  const vKpis = (k, perTxt) => `<div class="kpis">
+        <div class="kpi card"><div class="label">Cumplimiento ${perTxt}</div><div class="value">${pct(k.cumpl)}</div><div class="sub">${vNivel(k) ? badge(vNivel(k)) : 'Sin visitas'} · finalizadas de las que ya debían cerrarse</div></div>
+        <div class="kpi card"><div class="label">Visitas finalizadas</div><div class="value">${k.c}</div><div class="sub">de ${k.n} programadas${k.p ? ` · ${k.p} a tiempo` : ''}</div></div>
+        <div class="kpi card"><div class="label">Negocios creados</div><div class="value">${k.neg}</div><div class="sub">${k.c ? `${pct((k.neg / k.c) * 100)} de las visitas finalizadas` : 'aún sin visitas finalizadas'}</div></div>
+        <div class="kpi card"><div class="label">Bajo / reagendadas</div><div class="value"><span style="${k.b ? 'color:var(--bad)' : ''}">${k.b}</span> <span class="muted" style="font-size:.6em">/ ${k.rea}</span></div><div class="sub">sin finalizar en su día / el cliente reagendó</div></div>
+      </div>`;
+
+  function pintarCampo() {
+    const todas = visitas(), asesor = A().esAsesor(), adm = admin(), hoyS = hoy();
+    const tecs = [...new Set(todas.map((t) => t.responsable).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+    if (f.tec && !tecs.includes(f.tec)) f.tec = '';
+    const deTec = todas.filter((t) => !f.tec || t.responsable === f.tec);
+    const fin = mas(f.semana, 6), mesSem = f.semana.slice(0, 7);
+    const enSemana = deTec.filter((t) => t.vence >= f.semana && t.vence <= fin);
+    const periodo = f.periodo === 'semana' ? enSemana : f.periodo === 'mes' ? deTec.filter((t) => t.vence.startsWith(mesSem)) : deTec;
+    const k = vResumen(periodo);
+    const atrasadas = deTec.filter((t) => t.vence < f.semana && vEvalDe(t) === 'bajo').sort((a, b) => a.vence.localeCompare(b.vence));
+    const porTec = [...new Set(periodo.map((t) => t.responsable || '(Sin asignar)'))].map((r) => ({ r, ...vResumen(periodo.filter((t) => (t.responsable || '(Sin asignar)') === r)) }))
+      .sort((a, b) => (a.cumpl ?? 101) - (b.cumpl ?? 101) || a.r.localeCompare(b.r, 'es'));
+    const l = fecha(f.semana), d7 = fecha(fin);
+    const semTxt = `${l.getDate()} ${MESES[l.getMonth()]} – ${d7.getDate()} ${MESES[d7.getMonth()]} ${d7.getFullYear()}`;
+    const perTxt = { semana: 'de la semana', mes: `de ${MESES_L[l.getMonth()]}`, todo: 'de todo el calendario' }[f.periodo];
+    const chip = (attr, val, cur, label) => `<button class="chip ${cur ? 'on' : ''}" data-${attr}="${esc(val)}">${esc(label)}</button>`;
+    const tarjeta = (t) => { const e = vEvalDe(t), s = vEstDe(t), mia = asesor && A().puedeEditarTarea(t);
+      return `<div class="mk-act vc ${e === 'reagendado' ? '' : e}">
+        <div class="mk-act-tit">${esc(t.cliente || t.titulo)}</div>
+        <div class="mk-act-desc"><span class="badge">${esc(t.tipo || 'Visita')}</span></div>
+        ${t.direccion ? `<div class="mk-act-desc">📍 ${esc(t.direccion)}</div>` : ''}
+        ${t.contacto ? `<div class="muted mk-act-desc">☎ ${esc(t.contacto)}</div>` : ''}
+        ${t.descripcion ? `<div class="muted mk-act-desc">${esc(t.descripcion)}</div>` : ''}
+        ${asesor ? '' : `<div class="mk-act-resp">👷 ${esc(t.responsable || 'Sin asignar')}</div>`}
+        ${t.reagendadaDe ? `<div class="muted mk-act-desc">↻ Reagendada desde el ${esc(fmt(t.reagendadaDesdeEl))}</div>` : ''}
+        <div class="mk-act-est"><span class="mk-prog vc-${s}">${VEST[s][1]} ${VEST[s][0]}</span> ${vBadge(e)}</div>
+        ${s === 'finalizado' ? `<div class="mk-act-desc">${t.negocio ? '💼 <b>Negocio creado</b>' : '<span class="muted">Sin negocio creado</span>'}</div>` : ''}
+        ${s === 'reagendado' && t.reagendaPara ? `<div class="mk-act-desc">↻ Para el <b>${esc(fmt(t.reagendaPara))}</b></div>` : ''}
+        ${t.informe ? `<div class="mk-act-desc">📝 ${esc(t.informe)}</div>` : ''}
+        ${t.nota ? `<div class="mk-act-desc">💬 ${esc(t.nota)}</div>` : ''}
+        <div class="mk-act-acc">${vPuede(t) ? `<button class="small" data-vmarcar="${esc(t.id)}">${asesor ? 'Actualizar' : 'Estado'}</button>` : mia && !guardando ? `<span class="muted" style="font-size:.75rem" title="Solo el administrador puede cambiarla">🔒 ${s === 'finalizado' || s === 'reagendado' ? VEST[s][0] : 'Día cerrado'}</span>` : ''}${adm && !guardando ? ` <button class="small" data-veditar="${esc(t.id)}" title="Editar">✎</button> <button class="small danger" data-vborrar="${esc(t.id)}" title="Eliminar">🗑</button>` : ''}</div>
+      </div>`; };
+    const dias = Array.from({ length: 7 }, (_, i) => mas(f.semana, i)).filter((d, i) => i < 5 || enSemana.some((t) => t.vence === d));
+    raiz.innerHTML = `
+      <div class="page-head"><h1>${asesor ? 'Mis visitas de campo' : 'Visitas de campo · calendario semanal'}</h1>
+        <span class="head-actions">${guardando ? '<span class="muted">Guardando…</span> ' : ''}${adm ? '<button class="small-btn" id="mk-pdf" title="Reporte para imprimir o guardar en PDF">🖨 Reporte PDF</button>' : ''}</span></div>
+      ${!A().tareasActivas() && !adm ? '<div class="card" style="margin-bottom:16px"><p class="muted" style="margin:0">El administrador aún no activó las tareas compartidas.</p></div>' : ''}
+      <div class="card filtros">
+        ${modoChips()}
+        <div class="frow"><span class="flabel">Semana</span><div class="chips">
+          <button class="chip" data-nav="-7" title="Semana anterior">◀</button>
+          <button class="chip ${f.semana === lunes(hoyS) ? 'on' : ''}" data-nav="0">Esta semana</button>
+          <button class="chip" data-nav="7" title="Semana siguiente">▶</button>
+          <span class="mk-semtxt"><b>${semTxt}</b></span></div></div>
+        <div class="frow"><span class="flabel">Resumen</span><div class="chips">${chip('per', 'semana', f.periodo === 'semana', 'Semana')}${chip('per', 'mes', f.periodo === 'mes', 'Mes')}${chip('per', 'todo', f.periodo === 'todo', 'Todo')}</div></div>
+        ${asesor ? '' : `<div class="frow"><span class="flabel">Técnico</span><select id="vc-tec" style="max-width:320px"><option value="">Todos</option>${tecs.map((r) => `<option ${f.tec === r ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></div>`}
+        <p class="muted" style="margin:4px 0 0;font-size:.8rem">${adm ? 'Toca <b>＋</b> en un día para programar una visita a un técnico. ' : ''}El técnico marca <b>Visita</b> cuando va donde el cliente y luego <b>Finalizado</b> con su informe y si se creó el negocio; si el cliente la reagenda marca <b>Reagendado</b> con el motivo y la nueva fecha (la visita se pasa a ese día). Solo avanza y solo el día de la visita${adm ? '; corregir es tuyo' : ''}. <b>Cumplimiento:</b> visitas finalizadas de las que ya debían cerrarse (las reagendadas no cuentan).</p>
+      </div>
+      ${vKpis(k, perTxt)}
+      <div class="card" style="margin-bottom:16px">
+        <h2>Semana del ${semTxt}</h2>
+        ${!cargadoUna && A().tareasActivas() ? '<p class="muted">Cargando visitas…</p>' : `<div class="mk-cal" style="--mk-cols:${dias.length}">${dias.map((d) => { const ts = enSemana.filter((t) => t.vence === d).sort((a, b) => (a.responsable || '').localeCompare(b.responsable || '', 'es') || (a.cliente || '').localeCompare(b.cliente || '', 'es'));
+          return `<div class="mk-dia ${d === hoyS ? 'hoy' : ''} ${d < hoyS ? 'pasado' : ''}">
+            <div class="mk-dia-head"><span><b>${SEMANA[(fecha(d).getDay() + 6) % 7]}</b> <span class="muted">${fecha(d).getDate()} ${MESES[fecha(d).getMonth()]}</span>${d === hoyS ? ' <span class="badge info">Hoy</span>' : ''}</span>${adm && !guardando ? `<button class="small mk-mas" data-vnueva="${d}" title="Programar visita">＋</button>` : ''}</div>
+            ${ts.map(tarjeta).join('') || '<div class="muted mk-vacio">—</div>'}
+          </div>`; }).join('')}</div>`}
+      </div>
+      ${asesor || porTec.length < 2 ? '' : `<div class="card" style="margin-bottom:16px"><h2>Por técnico <span class="muted" style="font-weight:400;font-size:.85rem">· ${perTxt}</span></h2><div style="overflow-x:auto"><table class="mini">
+        <thead><tr><th class="nosort">Técnico</th><th class="nosort num">Visitas</th><th class="nosort num">Finalizadas</th><th class="nosort num">Negocios</th><th class="nosort num">Reagendadas</th><th class="nosort num">Bajo</th><th class="nosort" style="min-width:160px">Cumplimiento</th><th class="nosort"></th></tr></thead>
+        <tbody>${porTec.map((x) => { const nv = vNivel(x); return `<tr><td><a href="#marketing" data-ftec="${esc(x.r)}">${esc(x.r)}</a></td><td class="num">${x.n}</td><td class="num">${x.c}</td><td class="num">${x.neg}</td><td class="num">${x.rea}</td><td class="num">${x.b}</td><td>${x.cumpl == null ? '<span class="muted">aún a tiempo</span>' : `${barra(x.cumpl, nv)} <span class="muted">${pct(x.cumpl)}</span>`}</td><td>${nv ? badge(nv) : ''}</td></tr>`; }).join('')}</tbody>
+      </table></div></div>`}
+      ${atrasadas.length ? `<div class="card" style="margin-bottom:16px"><h2>Visitas pendientes de semanas anteriores</h2><p class="muted" style="margin-top:0;font-size:.85rem">Su día ya pasó y no se finalizaron.</p>
+        <div class="mk-lista">${atrasadas.map((t) => `<div class="mk-fila"><span class="mk-fila-f"><b>${esc(fmt(t.vence))}</b></span>${tarjeta(t)}</div>`).join('')}</div></div>` : ''}
+      ${repHTML ? `<div id="mk-rep" class="mk-print">${repHTML}</div>` : ''}`;
+
+    $$('[data-modo]', raiz).forEach((b) => b.onclick = () => { f.modo = b.dataset.modo; pintar(); });
+    $$('[data-nav]', raiz).forEach((b) => b.onclick = () => { const n = Number(b.dataset.nav); f.semana = n ? mas(f.semana, n) : lunes(hoy()); pintar(); });
+    $$('[data-per]', raiz).forEach((b) => b.onclick = () => { f.periodo = b.dataset.per; pintar(); });
+    $$('[data-ftec]', raiz).forEach((a) => a.onclick = (e) => { e.preventDefault(); f.tec = a.dataset.ftec === '(Sin asignar)' ? '' : a.dataset.ftec; pintar(); });
+    const st = $('#vc-tec', raiz); if (st) st.onchange = () => { f.tec = st.value; pintar(); };
+    const bp = $('#mk-pdf', raiz); if (bp) bp.onclick = dlgReporte;
+    const porId = (id) => todas.find((t) => t.id === id);
+    $$('[data-vnueva]', raiz).forEach((b) => b.onclick = () => dlgVisita(null, todas, b.dataset.vnueva));
+    $$('[data-veditar]', raiz).forEach((b) => b.onclick = () => dlgVisita(porId(b.dataset.veditar), todas));
+    $$('[data-vmarcar]', raiz).forEach((b) => b.onclick = () => dlgEstadoVisita(porId(b.dataset.vmarcar)));
+    $$('[data-vborrar]', raiz).forEach((b) => b.onclick = () => { const t = porId(b.dataset.vborrar);
+      if (t && confirm(`¿Eliminar la visita a "${t.cliente}"? No se puede deshacer.`)) guardar((xs) => xs.filter((x) => x.id !== t.id), `Visitas: elimina "${t.cliente}"`, 'Visita eliminada'); });
+  }
+
+  // Programar o editar una visita (administrador)
+  function dlgVisita(t, todas, dia) {
+    const x = t || { cliente: '', direccion: '', contacto: '', tipo: TIPOS_V[0], descripcion: '', responsable: f.tec || '', vence: dia };
+    const sem = lunes(x.vence), opts = Array.from({ length: 7 }, (_, i) => mas(sem, i)).filter((d, i) => i < 5 || d === x.vence);
+    window.openDialog({
+      title: t ? 'Editar visita' : `Nueva visita · ${SEMANA[(fecha(x.vence).getDay() + 6) % 7]} ${fecha(x.vence).getDate()} ${MESES[fecha(x.vence).getMonth()]}`,
+      body: `<div class="form-grid">
+        <div class="full"><label for="vc-c">Cliente</label><input id="vc-c" name="cliente" required maxlength="140" value="${esc(x.cliente)}"></div>
+        <div class="full"><label for="vc-d">Dirección / ciudad</label><input id="vc-d" name="direccion" required maxlength="200" value="${esc(x.direccion)}"></div>
+        <div><label for="vc-ct">Contacto / teléfono <span class="muted">(opcional)</span></label><input id="vc-ct" name="contacto" maxlength="120" value="${esc(x.contacto)}"></div>
+        <div><label for="vc-t">Tipo de visita</label><select id="vc-t" name="tipo">${TIPOS_V.map((v) => `<option ${v === x.tipo ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+        <div><label for="vc-r">Técnico</label><input id="vc-r" name="responsable" list="vc-rl" required value="${esc(x.responsable)}" placeholder="Usuario de la app"><datalist id="vc-rl">${tecnicos(todas).map((r) => `<option value="${esc(r)}">`).join('')}</datalist></div>
+        <div><label for="vc-v">Día</label><select id="vc-v" name="vence">${opts.map((d) => `<option value="${d}" ${d === x.vence ? 'selected' : ''}>${SEMANA[(fecha(d).getDay() + 6) % 7]} ${fecha(d).getDate()} ${MESES[fecha(d).getMonth()]}</option>`).join('')}</select></div>
+        <div class="full"><label for="vc-de">Detalle <span class="muted">(opcional)</span></label><textarea id="vc-de" name="descripcion" rows="2" maxlength="500">${esc(x.descripcion)}</textarea></div>
+      </div>
+      <p class="muted" style="font-size:.8rem;margin:8px 0 0">Los técnicos se marcan en Usuarios → "Técnico de campo". El técnico verá la visita en su calendario y marcará Visita, Finalizado o Reagendado.</p>`,
+      onSubmit: (fd) => {
+        const cliente = fd.cliente.trim(), responsable = fd.responsable.trim();
+        if (!cliente || !fd.direccion.trim() || !responsable) return 'Completa el cliente, la dirección y el técnico.';
+        const datos = { cliente, titulo: `Visita: ${cliente}`, direccion: fd.direccion.trim(), contacto: fd.contacto.trim(), tipo: fd.tipo, descripcion: fd.descripcion.trim(), responsable, vence: fd.vence, actualizado: new Date().toISOString() };
+        if (t) { guardar((xs) => xs.map((y) => (y.id === t.id ? { ...y, ...datos } : y)), `Visitas: edita "${cliente}"`, 'Visita actualizada'); return; }
+        const nueva = { id: `vc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, area: 'campo', creadoPor: yo(), creado: new Date().toISOString(), visita: 'programada', ...datos };
+        guardar((xs) => [...xs, nueva], `Visitas: programa "${cliente}" a ${responsable}`, `Visita programada a ${responsable}`);
+      },
+    });
+  }
+
+  // El técnico marca el estado de la visita
+  function dlgEstadoVisita(t) {
+    if (!t) return;
+    const actual = vEstDe(t), ok = vOpciones(t), adm = admin();
+    const sel = ok.includes(actual) ? actual : ok[0];
+    window.openDialog({
+      title: `Visita: ${t.cliente}`,
+      ok: 'Guardar estado',
+      body: `<p class="muted" style="margin-top:0">${esc(t.tipo || 'Visita')} · <b>${esc(fmt(t.vence))}</b> · ${esc(t.direccion || '')} · Técnico: <b>${esc(t.responsable)}</b></p>
+        <div class="mk-opciones">${Object.keys(VEST).filter((p) => adm || p !== 'programada').map((p) => { const si = ok.includes(p);
+          return `<label class="mk-op ${si ? '' : 'no'}"><input type="radio" name="visita" value="${p}" ${p === sel ? 'checked' : ''} ${si ? '' : 'disabled'}><span>${VEST[p][1]} ${VEST[p][0]}</span></label>`; }).join('')}</div>
+        <p class="muted" style="font-size:.8rem;margin:8px 0 0">${adm ? 'Como administrador puedes poner cualquier estado, también regresar uno.' : 'Primero marca <b>Visita</b> cuando llegues donde el cliente y luego <b>Finalizado</b>. <b>Reagendado</b> solo si el cliente la reagenda. Una vez guardado Finalizado o Reagendado ya no podrás cambiarla.'}</p>
+        <div id="vc-fin" hidden>
+          <label for="vc-inf" style="margin-top:10px;display:block">Informe del técnico <b style="color:var(--bad)">*</b></label><textarea id="vc-inf" name="informe" rows="3" maxlength="1000" placeholder="Qué se hizo, hallazgos, si requiere otra visita…">${esc(t.informe || '')}</textarea>
+          <label class="mk-check" style="margin-top:8px"><input type="checkbox" name="negocio" ${t.negocio ? 'checked' : ''}> 💼 Se creó el negocio</label>
+        </div>
+        <div id="vc-rea" hidden>
+          <label for="vc-mot" style="margin-top:10px;display:block">Motivo por el que el cliente la reagenda <b style="color:var(--bad)">*</b></label><input id="vc-mot" name="motivo" maxlength="200" value="${esc(t.motivo || '')}">
+          <label for="vc-nf" style="margin-top:8px;display:block">Nueva fecha <b style="color:var(--bad)">*</b></label><input id="vc-nf" name="nueva" type="date" min="${hoy()}" value="${esc(t.reagendaPara || '')}">
+        </div>
+        <div id="vc-nota"><label for="vc-n" style="margin-top:10px;display:block">Nota <span class="muted">(opcional)</span></label><input id="vc-n" name="nota" maxlength="200" value="${esc(t.nota || '')}"></div>`,
+      onOpen: (b) => { const upd = () => { const p = $('input[name=visita]:checked', b)?.value;
+          $('#vc-fin', b).hidden = p !== 'finalizado'; $('#vc-rea', b).hidden = p !== 'reagendado'; $('#vc-nota', b).hidden = p === 'finalizado' || p === 'reagendado'; };
+        $$('input[name=visita]', b).forEach((r) => { r.onchange = upd; }); upd(); },
+      onSubmit: (fd) => {
+        const p = fd.visita;
+        if (!p || !ok.includes(p)) return 'Elige un estado.';
+        const ahora = new Date().toISOString(), cambios = { visita: p, actualizado: ahora };
+        let nueva = null;
+        if (p === 'finalizado') {
+          if (!fd.informe.trim()) return 'Escribe el informe de la visita.';
+          Object.assign(cambios, { informe: fd.informe.trim(), negocio: !!fd.negocio, finalizadoEl: t.finalizadoEl || hoy() });
+        } else if (p === 'reagendado') {
+          if (!fd.motivo.trim()) return 'Escribe el motivo por el que el cliente la reagenda.';
+          if (!fd.nueva || fd.nueva < hoy() || fd.nueva === t.vence) return 'Elige la nueva fecha de la visita (de hoy en adelante y distinta a la actual).';
+          if (finde(fd.nueva)) return 'La nueva fecha cae en sábado o domingo: elige un día de lunes a viernes.';
+          Object.assign(cambios, { motivo: fd.motivo.trim(), reagendaPara: fd.nueva, nota: `Reagendada: ${fd.motivo.trim()}` });
+          nueva = { ...t, id: `vc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, vence: fd.nueva, visita: 'programada', reagendadaDe: t.id, reagendadaDesdeEl: t.vence,
+            informe: '', negocio: false, motivo: '', reagendaPara: '', nota: '', finalizadoEl: '', visitaEl: '', creadoPor: yo(), creado: ahora, actualizado: ahora };
+          delete nueva._f;
+        } else {
+          Object.assign(cambios, { nota: (fd.nota || '').trim(), ...(p === 'visita' && !t.visitaEl ? { visitaEl: hoy() } : {}) });
+        }
+        guardar((xs) => [...xs.map((y) => (y.id === t.id ? { ...y, ...cambios } : y)), ...(nueva ? [nueva] : [])], `Visitas: "${t.cliente}" → ${VEST[p][0]}`,
+          nueva ? `Visita reagendada para el ${fmt(nueva.vence)}` : `Visita marcada: ${VEST[p][0].toLowerCase()}`);
+      },
+    });
+  }
+
+  // Reporte PDF de visitas: indicadores, por técnico y el detalle de cada visita del periodo
+  function reporteCampo(tec, per) {
+    const ini = per === 'semana' ? f.semana : per === 'mes' ? `${f.semana.slice(0, 7)}-01` : '';
+    const fin = per === 'semana' ? mas(f.semana, 6) : per === 'mes' ? `${f.semana.slice(0, 7)}-31` : '9999-12-31';
+    const ts = visitas().filter((t) => !tec || t.responsable === tec);
+    const delPer = ts.filter((t) => t.vence >= ini && t.vence <= fin);
+    const detalle = [...delPer, ...ts.filter((t) => t.vence < ini && vEvalDe(t) === 'bajo')]
+      .sort((a, b) => a.vence.localeCompare(b.vence) || (a.responsable || '').localeCompare(b.responsable || '', 'es'));
+    if (!detalle.length) return '';
+    const k = vResumen(delPer), l = fecha(f.semana), d7 = fecha(mas(f.semana, 6));
+    const perTxt = { semana: `Semana del ${l.getDate()} ${MESES[l.getMonth()]} – ${d7.getDate()} ${MESES[d7.getMonth()]} ${d7.getFullYear()}`, mes: `${MESES_L[l.getMonth()]} ${l.getFullYear()}`, todo: 'Todo el calendario' }[per];
+    const porTec = [...new Set(delPer.map((t) => t.responsable || '(Sin asignar)'))].map((r) => ({ r, ...vResumen(delPer.filter((t) => (t.responsable || '(Sin asignar)') === r)) }))
+      .sort((a, b) => (a.cumpl ?? 101) - (b.cumpl ?? 101) || a.r.localeCompare(b.r, 'es'));
+    const ahora = new Date();
+    return `
+      <div class="print-head">
+        <img src="assets/potenta-icono.svg" alt="" width="34" height="37">
+        <div><div class="ph-name">POTENTA</div><div class="ph-sub">Reporte de visitas de campo</div></div>
+        <div class="ph-meta">Generado el ${esc(ahora.toLocaleDateString('es-EC', { day: 'numeric', month: 'long', year: 'numeric' }))} ${esc(ahora.toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' }))}<br>por ${esc(yo())}</div>
+      </div>
+      <p class="print-filtros"><b>Técnico:</b> ${esc(tec || 'Todos')} · <b>Periodo:</b> ${esc(perTxt)}</p>
+      <div class="page-head"><h1>Visitas de campo${tec ? ` · ${esc(tec)}` : ''}</h1></div>
+      ${vKpis(k, '')}
+      ${!tec && porTec.length > 1 ? `<div class="card mk-porresp" style="margin-bottom:16px"><h2>Por técnico</h2><table class="mini">
+        <thead><tr><th>Técnico</th><th class="num">Visitas</th><th class="num">Finalizadas</th><th class="num">Negocios</th><th class="num">Reagendadas</th><th class="num">Bajo</th><th>Cumplimiento</th><th></th></tr></thead>
+        <tbody>${porTec.map((x) => { const nv = vNivel(x); return `<tr><td>${esc(x.r)}</td><td class="num">${x.n}</td><td class="num">${x.c}</td><td class="num">${x.neg}</td><td class="num">${x.rea}</td><td class="num">${x.b}</td><td>${x.cumpl == null ? '<span class="muted">aún a tiempo</span>' : `${barra(x.cumpl, nv)} ${pct(x.cumpl)}`}</td><td>${nv ? badge(nv) : ''}</td></tr>`; }).join('')}</tbody></table></div>` : ''}
+      <div class="card mk-det" style="margin-bottom:16px"><h2>Detalle de visitas <span class="muted" style="font-weight:400">· ${detalle.length}</span></h2>
+        <p class="muted">Todas las visitas del periodo y las pendientes de semanas anteriores.</p>
+        <table class="mini"><thead><tr><th>Día</th>${tec ? '' : '<th>Técnico</th>'}<th>Cliente</th><th>Tipo</th><th>Estado</th><th>Evaluación</th><th>Negocio</th><th>Informe / motivo</th></tr></thead>
+        <tbody>${detalle.map((t) => { const s = vEstDe(t); return `<tr><td>${esc(fmt(t.vence))}</td>${tec ? '' : `<td>${esc(t.responsable || 'Sin asignar')}</td>`}<td>${esc(t.cliente || t.titulo)}${t.direccion ? `<br><span class="muted">${esc(t.direccion)}</span>` : ''}</td><td>${esc(t.tipo || '')}</td><td>${VEST[s][1]} ${VEST[s][0]}${s === 'reagendado' && t.reagendaPara ? ` al ${esc(fmt(t.reagendaPara))}` : ''}</td><td>${vBadge(vEvalDe(t))}</td><td>${s === 'finalizado' ? (t.negocio ? '💼 Sí' : 'No') : '—'}</td><td>${esc(t.informe || t.motivo || t.nota || '')}</td></tr>`; }).join('')}</tbody></table>
+      </div>`;
   }
 
   window.renderMarketing = (root) => { raiz = root; pintar(); cargar(!cargadoUna); };
