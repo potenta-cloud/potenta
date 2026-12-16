@@ -276,6 +276,37 @@
     const PESTS = [['resumen', 'Resumen'], ['equipo', miFila ? 'Mi aporte' : asesor ? 'Mi meta' : 'Equipo'], ['carteras', 'Carteras'], ['clientes', 'Clientes']];
     if (!PESTS.some(([k]) => k === f.pest)) f.pest = 'resumen';
     if (f.filtAbierto == null) f.filtAbierto = window.innerWidth > 640;
+    // Alertas: lo que conviene revisar con los filtros actuales (cada una lleva a su pestaña o a la ficha del cliente)
+    const alertas = [];
+    if (!asesor) {
+      const conM = asesores.filter((a) => a.me > 0), est = (a) => (enCurso ? a.pp : a.p);
+      const crit = conM.filter((a) => est(a) < 60).sort((a, b) => est(a) - est(b));
+      if (crit.length) alertas.push(['bad', `<b>${crit.length} ${crit.length === 1 ? 'asesor en estado crítico' : 'asesores en estado crítico'}</b>${enCurso ? ' según la proyección' : ''}: ${crit.slice(0, 4).map((a) => `${esc(a.asesor)} (${pct(est(a))})`).join(', ')}${crit.length > 4 ? ` y ${crit.length - 4} más` : ''}.`, 'equipo']);
+      const ok = conM.filter((a) => a.fa >= a.me);
+      if (ok.length) alertas.push(['ok', `<b>${ok.length} ${ok.length === 1 ? 'asesor ya cumplió' : 'asesores ya cumplieron'}</b> su meta del periodo: ${ok.slice(0, 4).map((a) => esc(a.asesor)).join(', ')}${ok.length > 4 ? ` y ${ok.length - 4} más` : ''}.`, 'equipo']);
+    }
+    const cartCero = [...cam.values()].filter((k) => k.me > 0 && k.fa <= 0);
+    if (cartCero.length) alertas.push(['warn', `<b>${cartCero.length === 1 ? 'Cartera sin facturas' : `${cartCero.length} carteras sin facturas`}</b> en el periodo: ${cartCero.map((k) => `${esc(k.c)} (meta ${money(k.me)})`).join(', ')}.`, 'carteras']);
+    if (hayAnt) {
+      const caen = [...cmAnt.entries()].sort((a, b) => b[1] - a[1]).slice(0, 15).map(([c, a]) => ({ c, a, v: cm.get(c) || 0 })).filter((x) => x.v < x.a * 0.7);
+      caen.slice(0, 3).forEach((x) => alertas.push(['warn', x.v
+        ? `${cliHtml(x.c)} compró <b>${pct(((x.a - x.v) / x.a) * 100)} menos</b> que en el mismo periodo de ${f.anio - 1} (${money(x.v)} frente a ${money(x.a)}).`
+        : `${cliHtml(x.c)} <b>no ha comprado</b> en el periodo; en el mismo periodo de ${f.anio - 1} compró ${money(x.a)}.`, '']));
+      if (caen.length > 3) alertas.push(['info', `Otros ${caen.length - 3} de los principales clientes de ${f.anio - 1} también compran menos.`, 'clientes']);
+    }
+    const ICO = { bad: '⚠', warn: '●', ok: '✔', info: 'ⓘ' }, ETQ = { bad: 'Crítico', warn: 'Revisar', ok: 'Bien', info: 'Dato' };
+    const alertasHtml = alertas.length ? `<div class="card c-alertas" data-p="resumen" style="margin-bottom:16px">${titulo('Para revisar', 'Avisos automáticos con los filtros elegidos: asesores en estado crítico (por debajo del 60 % de su meta) o que ya cumplieron, carteras con meta y sin facturas, y principales clientes del año anterior que compran al menos 30 % menos.')}
+      <ul class="alertas">${alertas.map(([c, t, ir]) => `<li class="${c}"><span class="c-al-ico" title="${ETQ[c]}" aria-label="${ETQ[c]}">${ICO[c]}</span><span>${t}${ir ? ` <button class="c-ir" data-ir="${ir}">Ver</button>` : ''}</span></li>`).join('')}</ul></div>` : '';
+    // Avance del mes día a día: facturado acumulado frente a la meta (repartida por días hábiles) y al mismo mes del año anterior
+    const mAc = enCurso ? cM : ms[ms.length - 1];
+    const diasMes = new Date(f.anio, mAc, 0).getDate(), hastaDia = f.anio === cA && mAc === cM ? cDia : f.anio > cA || (f.anio === cA && mAc > cM) ? 0 : diasMes;
+    const porDia = (rows) => { const v = Array(diasMes + 1).fill(0); rows.forEach((r) => { const d = Number(String(r.fecha).slice(8, 10)); if (d >= 1 && d <= diasMes) v[d] += r.valor; }); for (let d = 1; d <= diasMes; d++) v[d] += v[d - 1]; return v; };
+    const acum = { mes: mAc, dias: diasMes, hasta: hastaDia, fac: porDia(base.filter((r) => r.mes === mAc)),
+      ant: hayAnt ? porDia(data.facturas.filter((r) => r.anio === f.anio - 1 && r.mes === mAc && pasa(r))) : null,
+      meta: metaMes > 0 ? Array.from({ length: diasMes + 1 }, (_, d) => (metaMes * habiles(f.anio, mAc, d)) / (habiles(f.anio, mAc) || 1)) : null };
+    const acumHtml = `<div class="card" data-p="resumen" style="margin-bottom:16px">${titulo(`Avance de ${MESES_L[mAc - 1]} día a día`, `Lo facturado acumulado en ${MESES_L[mAc - 1]} ${f.anio}${acum.meta ? ', frente a la meta del mes repartida por días hábiles (si la línea naranja va por encima de la de la meta, vamos bien)' : ''}${acum.ant ? ` y frente a lo acumulado en ${MESES_L[mAc - 1]} ${f.anio - 1}` : ''}. Pasa el dedo o el cursor por el gráfico para ver cada día.${ms.length > 1 ? ' Con varios meses elegidos se muestra el último.' : ''}`)}
+      <div class="c-acum-ley"><span><i class="c-l fac"></i>${f.anio}</span>${acum.meta ? `<span><i class="c-l meta"></i>Meta ${money(metaMes)}</span>` : ''}${acum.ant ? `<span><i class="c-l ant"></i>${f.anio - 1}</span>` : ''}</div>
+      <div class="c-acum" role="img" aria-label="Facturado acumulado de ${MESES_L[mAc - 1]}: ${money(acum.fac[acum.hasta] || 0)}${acum.meta ? ` de una meta de ${money(metaMes)}` : ''}"></div></div>`;
     const filtTxt = [periodoTxt, f.region !== 'Todas' ? (f.region === 'Sin asignar' ? 'Sin región' : f.region) : '', f.proceso !== 'Todos' ? f.proceso : '', f.asesor].filter(Boolean).join(' · ');
     root.innerHTML = `
       <div class="print-head">
@@ -334,6 +365,9 @@
           ${proyAnio != null ? `<p class="c-anio">Año ${f.anio}: llevamos <b>${money(ytd)}</b>; al ritmo del año cerraríamos en unos <b>${money(proyAnio)}</b>${metaAnio > 0 ? `, el <b>${pct((proyAnio / metaAnio) * 100)}</b> de la meta anual de ${money(metaAnio)}` : ''}.</p>` : ''}
         </div>`;
       })()}
+
+      ${alertasHtml}
+      ${acumHtml}
 
       <div class="grid-2" data-p="resumen"><div class="card">${titulo('Por empresa', '<b>Contribución</b>: qué parte de lo facturado aporta cada empresa.')}<div style="overflow-x:auto"><table class="mini c-resp"><thead><tr><th class="nosort"></th><th class="nosort num">Facturado</th><th class="nosort num">Contribución</th>${enCurso ? '<th class="nosort num">Proyección</th>' : ''}${hayAnt ? '<th class="nosort num">vs. año ant.</th>' : ''}</tr></thead><tbody>${
         porEmpresa.map((r) => `<tr><td><b>${esc(r.g)}</b></td><td class="num">${money(r.fa)}</td><td class="num"><b>${pct(facturado ? (r.fa / facturado) * 100 : null)}</b></td>${enCurso ? `<td class="num">${money(r.py)}</td>` : ''}${hayAnt ? `<td class="num" title="Año anterior: ${money(r.an)}">${varTxt(r.fa, r.an)}</td>` : ''}</tr>`).join('')}</tbody></table></div></div>${grupoCard('Por región', porRegion, regionPorCartera ? 'Meta por carteras: Costa = Global + Foránea · Sierra = S2, S3, PDV y CAP.' : '')}</div>
@@ -448,14 +482,53 @@
       const ths = $$('thead th', t).map((h) => h.textContent.trim());
       $$('tbody tr', t).forEach((tr) => { let i = 0; [...tr.children].forEach((td) => { if (i > 0 && ths[i] && td.colSpan === 1) td.dataset.l = ths[i]; i += td.colSpan || 1; }); });
     });
+    // Gráfico del acumulado (SVG dibujado al ancho real de la tarjeta; se vuelve a dibujar al cambiar el tamaño de la ventana)
+    const dibujarAcum = () => {
+      const el = $('.c-acum', root); if (!el) return;
+      const W = Math.max(280, el.clientWidth || 720), H = W < 500 ? 190 : 230, L = 52, R = 14, T = 10, B = 24;
+      const { dias, hasta, fac, ant, meta: mt } = acum;
+      const maxV = Math.max(1, ...fac.slice(0, hasta + 1), ...(ant || []), ...(mt || []));
+      const paso = (() => { const r = maxV / 4, p = 10 ** Math.floor(Math.log10(r)); return [1, 2, 2.5, 5, 10].map((k) => k * p).find((k) => k >= r); })();
+      const ticks = Array.from({ length: Math.ceil(maxV / paso) + 1 }, (_, i) => i * paso), top = ticks[ticks.length - 1];
+      const y = (v) => T + (1 - v / top) * (H - T - B);
+      const X = (d) => L + ((d - 1) / Math.max(1, dias - 1)) * (W - L - R);
+      const ruta = (arr, hastaD) => arr.slice(1, hastaD + 1).map((v, i) => `${i ? 'L' : 'M'}${X(i + 1).toFixed(1)},${y(v).toFixed(1)}`).join('');
+      const corto = (v) => new Intl.NumberFormat('es-EC', { notation: 'compact', maximumFractionDigits: 1 }).format(v);
+      const diasX = [1, 5, 10, 15, 20, 25, dias].filter((d, i, a) => d <= dias && a.indexOf(d) === i && !(d !== dias && dias - d < 3));
+      el.innerHTML = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
+        ${ticks.map((t) => `<line class="c-g" x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}"/><text class="c-ax" x="${L - 6}" y="${y(t) + 4}" text-anchor="end">${t ? corto(t) : '0'}</text>`).join('')}
+        ${diasX.map((d) => `<text class="c-ax" x="${X(d)}" y="${H - 6}" text-anchor="middle">${d}</text>`).join('')}
+        ${ant ? `<path class="c-ln ant" d="${ruta(ant, dias)}"/>` : ''}
+        ${mt ? `<path class="c-ln meta" d="${ruta(mt, dias)}"/>` : ''}
+        ${hasta ? `<path class="c-ln fac" d="${ruta(fac, hasta)}"/><circle class="c-pt" cx="${X(hasta)}" cy="${y(fac[hasta])}" r="4.5"/>` : ''}
+        <line class="c-cruz" x1="0" x2="0" y1="${T}" y2="${H - B}" style="display:none"/>
+        <rect x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}" fill="transparent" class="c-hit"/>
+      </svg><div class="c-tip" hidden></div>`;
+      const svg = $('svg', el), cruz = $('.c-cruz', el), tip = $('.c-tip', el);
+      const mover = (ev) => {
+        const r = svg.getBoundingClientRect(), px = ev.clientX - r.left;
+        const d = Math.min(dias, Math.max(1, Math.round(1 + ((px - L) / (W - L - R)) * (dias - 1))));
+        cruz.setAttribute('x1', X(d)); cruz.setAttribute('x2', X(d)); cruz.style.display = '';
+        tip.innerHTML = `<b>${d} de ${MESES_L[acum.mes - 1]}</b>${d <= hasta ? `<div>${f.anio}: <b>${money(fac[d])}</b></div>` : ''}${mt ? `<div>Meta a la fecha: ${money(mt[d])}</div>` : ''}${ant ? `<div>${f.anio - 1}: ${money(ant[d])}</div>` : ''}`;
+        tip.hidden = false; const tw = tip.offsetWidth; tip.style.left = `${Math.min(W - tw - 4, Math.max(4, X(d) + 10 + tw > W ? X(d) - tw - 10 : X(d) + 10))}px`;
+      };
+      const salir = () => { cruz.style.display = 'none'; tip.hidden = true; };
+      svg.addEventListener('pointermove', mover); svg.addEventListener('pointerdown', mover); svg.addEventListener('pointerleave', salir);
+    };
+    if (window.__cAcumResize) window.removeEventListener('resize', window.__cAcumResize);
+    let rT = null; window.__cAcumResize = () => { clearTimeout(rT); rT = setTimeout(() => { if (document.body.contains(root) && $('.c-acum', root)) dibujarAcum(); }, 150); };
+    window.addEventListener('resize', window.__cAcumResize);
     const verPest = () => {
       $$('[data-p]', root).forEach((el) => el.classList.toggle('c-oculta', el.dataset.p !== f.pest));
       $$('.c-pest-b', root).forEach((b) => { const on = b.dataset.pest === f.pest; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
     };
     verPest();
+    dibujarAcum();
+    $$('[data-ir]', root).forEach((b) => b.onclick = () => { const t = $(`.c-pest-b[data-pest="${b.dataset.ir}"]`, root); if (t) t.click(); });
     $$('.c-pest-b', root).forEach((b) => b.onclick = () => {
       if (f.pest === b.dataset.pest) return;
       f.pest = b.dataset.pest; verPest();
+      if (f.pest === 'resumen') dibujarAcum();
       // si ya se había bajado, vuelve al inicio del contenido (las pestañas quedan arriba)
       const cab = $('.page-head', root), tb = document.querySelector('.topbar'), y = cab ? cab.offsetTop + cab.offsetHeight - (tb ? tb.offsetHeight : 0) : 0;
       if (window.scrollY > y) window.scrollTo({ top: y });
