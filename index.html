@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Potenta · Comercial</title>
+  <meta name="description" content="Revisión comercial de Potenta: ventas, metas, cotizaciones y gestión de HubSpot.">
+  <link rel="icon" type="image/svg+xml" href="assets/potenta-icono.svg">
+  <meta name="theme-color" content="#E85400">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css?v=20261216e">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#comercial" aria-label="Potenta · inicio">
+      <img class="brand-icon" src="assets/potenta-icono.svg" alt="" width="34" height="37">
+      <span class="brand-text"><span class="brand-name">POTENTA</span></span>
+    </a>
+    <nav class="tabs" id="tabs">
+      <a href="#comercial" data-view="comercial">Comercial</a>
+      <a href="#hubspot" data-view="hubspot">HubSpot</a>
+      <a href="#clientes" data-view="clientes">Clientes</a>
+      <a href="#marketing" data-view="marketing">Tareas</a>
+      <a href="#importar" data-view="importar" data-admin hidden>Actualizar datos</a>
+      <a href="#usuarios" data-view="usuarios" data-admin hidden>Usuarios</a>
+    </nav>
+    <div class="actions">
+      <button class="ghost" id="btn-theme" title="Cambiar tema" aria-label="Cambiar tema">☾</button>
+      <button class="ghost" id="btn-menu" aria-haspopup="true" aria-label="Menú"><span class="lbl">Menú ▾</span><span class="ico" aria-hidden="true">⋯</span></button>
+      <div class="menu" id="menu" hidden>
+        <div class="menu-user" id="menu-usuario"></div>
+        <hr>
+        <button data-act="usuarios" data-admin>Usuarios…</button>
+        <button data-act="excel-comercial" data-admin>Actualizar comercial desde Excel…</button>
+        <hr data-admin>
+        <button data-act="salir">Cerrar sesión</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="app" class="container"></main>
+
+  <dialog id="dlg">
+    <form method="dialog" id="dlg-form">
+      <h2 id="dlg-title"></h2>
+      <div id="dlg-body"></div>
+      <p class="form-error" id="dlg-error" hidden></p>
+      <div class="dlg-actions">
+        <button type="button" class="ghost" id="dlg-cancel">Cancelar</button>
+        <button type="submit" class="primary" id="dlg-ok">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <footer class="foot container" id="foot-info">Datos comerciales de SAP cifrados; solo usuarios autorizados pueden verlos.</footer>
+
+  <p class="firma">Hecho por: <b>Michael Puesca</b></p>
+
+  <script src="auth.js?v=20261216e"></script>
+  <script src="excel.js?v=20261216e"></script>
+  <script src="comercial.js?v=20261216e"></script>
+  <script src="hubspot.js?v=20261216e"></script>
+  <script src="usuarios.js?v=20261216e"></script>
+  <script src="importar.js?v=20261216e"></script>
+  <script src="marketing.js?v=20261216e"></script>
+  <script src="clientes.js?v=20261216e"></script>
+  <script src="app.js?v=20261216e"></script>
+</body>
+</html>
