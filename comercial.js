@@ -25,7 +25,7 @@
   }).join('');
   const estado = (v) => (v == null ? ['Sin meta', ''] : v >= 100 ? ['Cumple', 'ok'] : v >= 80 ? ['Cerca', 'info'] : v >= 60 ? ['En riesgo', 'warn'] : ['Crítico', 'bad']);
   let data = null; // datos descifrados de la sesión (PotentaAuth)
-  const f = { anio: null, meses: [], region: 'Todas', empresa: 'Ambas', proceso: 'Todos', asesor: '', orden: 'facturado', marcaVista: 'valor', pest: 'resumen', filtAbierto: null, filtMano: false };
+  const f = { anio: null, meses: [], region: 'Todas', empresa: 'Ambas', proceso: 'Todos', asesor: '', orden: 'facturado', marcaVista: 'valor', pest: 'resumen', filtAbierto: null };
   let ultimos = null;
 
   // ---------- Filtros ----------
@@ -321,7 +321,9 @@
 
       <div class="c-fija no-print">
       <div class="c-pest" role="tablist">${PESTS.map(([k, l]) => `<button role="tab" class="c-pest-b ${f.pest === k ? 'on' : ''}" data-pest="${k}" aria-selected="${f.pest === k}">${l}</button>`).join('')}</div>
-      <details class="c-filt" ${f.filtAbierto || f.filtMano ? 'open' : ''} ${f.filtMano ? 'data-mano="1"' : ''}><summary><span class="c-filt-t">Filtros</span><span class="c-filt-r">${esc(filtTxt)}</span><span class="c-filt-x" aria-hidden="true"></span></summary>
+      <button class="c-pest-f small" hidden title="${esc(filtTxt)}">Filtros</button>
+      </div>
+      <details class="c-filt no-print" ${f.filtAbierto ? 'open' : ''}><summary><span class="c-filt-t">Filtros</span><span class="c-filt-r">${esc(filtTxt)}</span><span class="c-filt-x" aria-hidden="true"></span></summary>
       <div class="card filtros">
         <div class="frow"><span class="flabel">Meses</span><div class="chips">
           ${chip('atajo', 'todo', !f.meses.length, 'Todo el año')}${chip('atajo', 'ult3', false, 'Últimos 3')}
@@ -333,7 +335,6 @@
           <button class="small" id="c-reset">Quitar filtros</button></div>
       </div>
       </details>
-      </div>
 
       ${(() => {
         // Barra de avance: lo facturado, dónde deberíamos ir a la fecha (ritmo) y la proyección al cierre, frente a la meta
@@ -534,19 +535,17 @@
       if (window.scrollY > y) window.scrollTo({ top: y });
     });
     { const tb = document.querySelector('.topbar'), fija = $('.c-fija', root); if (tb && fija) fija.style.top = `${tb.offsetHeight}px`; }
-    // Al bajar por la página los filtros se pliegan solos (queda la línea con el resumen); al volver arriba se abren otra vez
-    let auto = false;
-    const ph = $('.page-head', root), abajo = () => window.scrollY > (ph ? ph.offsetTop + ph.offsetHeight : 0) + 40;
-    $('.c-filt', root).addEventListener('toggle', (e) => { if (auto) { auto = false; return; } if (!abajo()) f.filtAbierto = e.target.open; else { f.filtMano = e.target.open; if (!e.target.open) delete e.target.dataset.mano; } });
+    // Los filtros no se pliegan solos al bajar (cambiar el alto de la página la hacía saltar y no dejaba desplazarse).
+    // Cuando quedan fuera de la vista, la franja de pestañas muestra un botón "Filtros" que lleva a ellos.
+    const dF = $('.c-filt', root), bF = $('.c-pest-f', root), fijaF = $('.c-fija', root);
+    dF.addEventListener('toggle', () => { f.filtAbierto = dF.open; });
+    bF.onclick = () => { dF.open = true; const tb = document.querySelector('.topbar'); window.scrollTo({ top: Math.max(0, dF.getBoundingClientRect().top + window.scrollY - (tb ? tb.offsetHeight : 0) - fijaF.offsetHeight - 8) }); };
     if (window.__cFijaScroll) window.removeEventListener('scroll', window.__cFijaScroll);
     window.__cFijaScroll = () => {
-      const fija = $('.c-fija', root), d = $('.c-filt', root);
-      if (!fija || !document.body.contains(fija)) { window.removeEventListener('scroll', window.__cFijaScroll); return; }
-      if (abajo()) { if (d.open && !d.dataset.mano) { auto = true; d.open = false; } }
-      else { delete d.dataset.mano; f.filtMano = false; if (d.open !== f.filtAbierto) { auto = true; d.open = f.filtAbierto; } }
+      if (!document.body.contains(dF)) { window.removeEventListener('scroll', window.__cFijaScroll); return; }
+      bF.hidden = dF.getBoundingClientRect().bottom > fijaF.getBoundingClientRect().bottom;
     };
     window.addEventListener('scroll', window.__cFijaScroll, { passive: true });
-    $('.c-filt > summary', root).addEventListener('click', () => { if (abajo()) $('.c-filt', root).dataset.mano = '1'; });
     // Solo una ayuda (ⓘ) abierta a la vez
     $$('.c-ayuda', root).forEach((d) => d.addEventListener('toggle', () => { if (d.open) $$('.c-ayuda[open]', root).forEach((o) => { if (o !== d) o.open = false; }); }));
 
