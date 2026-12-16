@@ -47,6 +47,9 @@
     articulos: ['proceso', 'empresa', 'cliente', 'codigo', 'descripcion', 'cantidad', 'categoria', 'codsein'],
     // Catálogo por empresa (PDF de SAP cargado en Clientes): CODSEIN, sección (familia / subfamilia) y ruta de su foto
     catalogo: ['empresa', 'codsein', 'familia', 'sub', 'img'],
+    // Del sincronizador (SAP), para Clientes: cantidad facturada por cliente, artículo (CodSEIN) y año, y stock disponible
+    ventasCli: ['empresa', 'cliente', 'codsein', 'anio', 'cantidad'],
+    stock: ['empresa', 'codsein', 'disponible'],
   };
 
   // ---------- Utilidades de cifrado ----------
@@ -318,7 +321,7 @@
         generado, corte, cuentas: [c], tareasToken: tt,
         tareas: ts.filter((t) => normUsuario(t.responsable) === normUsuario(usuario)),
         // Artículos por cliente: completos para quien ve Clientes (todos ven todo), nada para Solo Marketing
-        ...Object.fromEntries(Object.entries(COLS).map(([n, cols]) => [n, columnar(n === 'equipo' ? equipoDe(d) : n === 'articulos' || n === 'catalogo' ? (ves.includes('clientes') ? d[n] || [] : [])
+        ...Object.fromEntries(Object.entries(COLS).map(([n, cols]) => [n, columnar(n === 'equipo' ? equipoDe(d) : ['articulos', 'catalogo', 'ventasCli', 'stock'].includes(n) ? (ves.includes('clientes') ? d[n] || [] : [])
           : (d[n] || []).filter(n === 'negocios' ? suyoN : suyo), cols)])),
       }, fromB64(llave));
     }

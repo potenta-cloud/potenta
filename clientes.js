@@ -7,6 +7,7 @@
  * Catálogo (PDF de SAP por empresa, IP Instruprocesos / ST Sensortecsa): foto y sección de cada artículo por su CODSEIN
  * (columna "Código Comercial" del Excel o, si no la trae, la primera palabra de la descripción); la sección del catálogo
  * manda sobre la categoría deducida.
+ * Ventas por año (SAP, desde el sincronizador) y stock disponible de cada artículo, por cliente y CodSEIN.
  * Rutas: #clientes (lista) y #clientes/<cliente> (ficha, imprimible). */
 (() => {
   'use strict';
@@ -180,14 +181,18 @@
       for (const x of comprados) { if (!porCat.has(x.categoria)) porCat.set(x.categoria, { nombre: x.categoria, items: [], uds: 0 }); const g = porCat.get(x.categoria); g.items.push(x); g.uds += x.cantidad; }
       const grupos = [...porCat.values()].sort((a, b) => b.uds - a.uds || a.nombre.localeCompare(b.nombre, 'es'));
       const maxUds = Math.max(1, ...grupos.map((g) => g.uds));
+      const V = ventas(), anios = V.anios, conStock = V.st.length > 0, kc = normC(c.nombre);
+      const porAnio = (x) => V.porCli.get(`${kc}|${csDe(x)}`);
       return `<section class="cl-proc">
         <h2 class="cl-proc-tit">${pr === 'Automatización' ? '⚙️' : '📏'} ${esc(pr)} <span class="muted" style="font-weight:400;font-size:.9rem">· ${int(comprados.length)} artículos · ${int(uds)} unidades</span></h2>
-        <div class="grid-2 cl-grid">
+        <div class="grid-2 cl-grid ${anios.length || conStock ? 'cl-ancho' : ''}">
           <div class="card cl-comprado"><div class="cl-head"><h2>Lo que ha comprado</h2>${grupos.length > 1 ? `<span class="cl-expand no-print"><button class="small" data-todas="1">Expandir todo</button> <button class="small" data-todas="0">Contraer</button></span>` : ''}</div>
-            ${comprados.length ? `<p class="muted no-print" style="margin:0 0 8px;font-size:.82rem">Por categoría · toca una para ver sus artículos. Se imprime tal como lo ves: las desplegadas con sus artículos y las contraídas en una línea.</p><div class="cl-cats">${grupos.map((g) => { const id = `${k}|${pr}|${g.nombre}`;
+            ${comprados.length ? `<p class="muted no-print" style="margin:0 0 8px;font-size:.82rem">Por categoría · toca una para ver sus artículos. Se imprime tal como lo ves: las desplegadas con sus artículos y las contraídas en una línea.</p>
+              ${anios.length || conStock ? `<p class="muted cl-nota">${anios.length ? `<b>${anios[0]}–${anios[anios.length - 1]}</b>: unidades facturadas por año (SAP). ` : ''}<b>Total</b>: Excel de empresas.${conStock ? ' <b>Stock</b>: disponible hoy (en bodega menos lo comprometido en pedidos, SAP).' : ''}</p>` : ''}<div class="cl-cats">${grupos.map((g) => { const id = `${k}|${pr}|${g.nombre}`;
               return `<details class="cl-cat" data-cat="${esc(id)}" ${abiertas.has(id) || grupos.length === 1 ? 'open' : ''}><summary><span class="cl-cat-n">${esc(g.nombre)}</span><span class="cl-cat-d">${int(g.items.length)} artículo${g.items.length === 1 ? '' : 's'} · <b>${int(g.uds)}</b> uds</span><span class="cl-cat-bar"><span style="width:${Math.max(3, (g.uds / maxUds) * 100)}%"></span></span></summary>
-                <table class="mini"><thead><tr><th class="nosort">Código</th><th class="nosort">Descripción</th><th class="nosort num">Cantidad</th></tr></thead>
-                <tbody>${g.items.map((x) => `<tr>${celdas(x)}<td class="num">${int(x.cantidad)}</td></tr>`).join('')}</tbody></table></details>`; }).join('')}</div>`
+                <div class="cl-tw"><table class="mini"><thead><tr><th class="nosort">Código</th><th class="nosort">Descripción</th>${anios.map((a) => `<th class="nosort num">${a}</th>`).join('')}<th class="nosort num">${anios.length ? 'Total' : 'Cantidad'}</th>${conStock ? '<th class="nosort num">Stock</th>' : ''}</tr></thead>
+                <tbody>${g.items.map((x) => { const pa = porAnio(x);
+                  return `<tr>${celdas(x)}${anios.map((a) => `<td class="num cl-anio">${pa?.get(a) ? int(pa.get(a)) : '<span class="muted">—</span>'}</td>`).join('')}<td class="num"><b>${int(x.cantidad)}</b></td>${conStock ? `<td class="num">${stockHtml(stockDe(x))}</td>` : ''}</tr>`; }).join('')}</tbody></table></div></details>`; }).join('')}</div>`
               : `<p class="muted">Aún no le hemos vendido artículos de ${esc(pr)}.</p>`}
           </div>
           <div class="card cl-ofrecer"><h2>Lo que podemos ofrecer</h2>
@@ -195,7 +200,8 @@
               : `Artículos que compran los clientes con compras más parecidas a ${esc(c.nombre)} y que aún no le hemos vendido.`}</p>
             ${r.similares.length ? `<p class="cl-sim"><b>Clientes parecidos:</b> ${r.similares.map((s) => `<a href="#clientes/${slug(s.k)}">${esc(s.nombre)}</a> <span class="muted">(${s.comun} en común)</span>`).join(' · ')}</p>` : ''}
             ${r.items.length ? `<div class="table-wrap scroll print-full"><table class="mini"><thead><tr><th class="nosort">#</th><th class="nosort">Código</th><th class="nosort">Descripción y por qué</th></tr></thead>
-              <tbody>${r.items.map((x, i) => `<tr><td class="num">${i + 1}</td>${celdas({ ...x, tag: x.categoria })}</tr>`).join('')}</tbody></table></div>`
+              <tbody>${r.items.map((x, i) => { const s = conStock ? stockDe(x) : null;
+                return `<tr><td class="num">${i + 1}</td>${celdas({ ...x, tag: x.categoria, porque: `${x.porque}${s != null ? ` · Stock disponible: ${int(s)}` : ''}` })}</tr>`; }).join('')}</tbody></table></div>`
               : '<p class="muted">No hay sugerencias: ya compra todo lo que compran sus clientes parecidos.</p>'}
           </div>
         </div></section>`;
@@ -358,6 +364,28 @@
   const celdas = (x) => { const cs = csDe(x), fc = enCatalogo(x.empresa, x.descripcion, cs), desc = sinCodsein(x.descripcion, cs);
     return `<td class="cl-cod">${esc(cs || x.codigo)}${cs && cs !== x.codigo ? `<div class="cl-ref">Ref. ${esc(x.codigo)}</div>` : ''}</td>
       <td><div class="cl-art">${fotoHtml(fc, desc)}<div>${x.tag ? `<span class="cl-tag">${esc(x.tag)}</span> ` : ''}${esc(desc)}${fc?.sub ? ` <span class="muted cl-sub">· ${esc(fc.sub)}</span>` : ''}${x.porque ? `<div class="muted cl-porque">${esc(x.porque)}</div>` : ''}</div></div></td>`; };
+
+  // ---------- Ventas por año y stock (los publica el sincronizador desde SAP) ----------
+  const normC = (s) => norm(s).replace(/[^a-z0-9]+/g, ' ').trim();
+  let vKey = null, vIdx = null;
+  function ventas() {
+    const d = A().datos() || {}, rows = d.ventasCli || [], st = d.stock || [];
+    if (vIdx && vKey === rows && vIdx.st === st) return vIdx;
+    const porCli = new Map(), anios = new Set();
+    for (const r of rows) {
+      const k = `${normC(r.cliente)}|${String(r.codsein).toUpperCase()}`;
+      if (!porCli.has(k)) porCli.set(k, new Map());
+      const m = porCli.get(k); m.set(r.anio, (m.get(r.anio) || 0) + (Number(r.cantidad) || 0)); anios.add(r.anio);
+    }
+    const stock = new Map(st.map((r) => [`${r.empresa}|${String(r.codsein).toUpperCase()}`, Number(r.disponible)]));
+    const min = anios.size ? Math.min(...anios) : 0, max = Math.max(new Date().getFullYear(), ...anios);
+    vKey = rows; vIdx = { st, porCli, stock, anios: min ? Array.from({ length: max - min + 1 }, (_, i) => min + i) : [] };
+    return vIdx;
+  }
+  // Stock disponible del artículo en su empresa (si no, en la otra); null si SAP no lo tiene como inventariable
+  const stockDe = (x) => { const cs = csDe(x); if (!cs) return null; const s = ventas().stock;
+    const v = s.get(`${x.empresa}|${cs}`) ?? s.get(`IP|${cs}`) ?? s.get(`ST|${cs}`); return v ?? null; };
+  const stockHtml = (v) => (v == null ? '<span class="muted">—</span>' : `<span class="cl-stock ${v > 0 ? 'si' : 'no'}">${int(v)}</span>`);
 
   function cargarPdfjs() {
     return import(`${PDFJS}pdf.min.mjs`).then((m) => { m.GlobalWorkerOptions.workerSrc = `${PDFJS}pdf.worker.min.mjs`; return m; })
