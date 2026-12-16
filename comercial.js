@@ -242,9 +242,16 @@
     lineas.forEach((r) => { if (!mm.has(r.marca)) mm.set(r.marca, { marca: r.marca, u: 0, v: 0, fs: new Set() }); const o = mm.get(r.marca); o.u += r.cantidad; o.v += r.valor; o.fs.add(r.empresa + r.factura); });
     const marcas = [...mm.values()].sort(f.marcaVista === 'valor' ? (a, b) => b.v - a.v : (a, b) => b.u - a.u);
 
-    // Top clientes
+    // Top clientes: con su parte del total, la variación frente al año anterior y enlace a su ficha (pestaña Clientes)
     const cm = new Map(); periodo.forEach((r) => cm.set(r.cliente, (cm.get(r.cliente) || 0) + r.valor));
+    const cmAnt = new Map(); antRows.forEach((r) => cmAnt.set(r.cliente, (cmAnt.get(r.cliente) || 0) + r.valor));
     const topCli = [...cm.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
+    const normCli = (s) => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
+    const conFicha = window.PotentaAuth.vistas().includes('clientes') ? new Set((data.articulos || []).map((r) => normCli(r.cliente))) : new Set();
+    const cliHtml = (c) => (conFicha.has(normCli(c)) ? `<a href="#clientes/${encodeURIComponent(normCli(c))}" title="Ver su ficha: lo que ha comprado y qué ofrecerle">${esc(c)}</a>` : esc(c));
+    // Ayuda plegable (ⓘ) junto al título de cada sección, en lugar de párrafos largos
+    const ayuda = (html) => (html ? `<details class="c-ayuda no-print"><summary title="¿Cómo se lee?" aria-label="¿Cómo se lee?">ⓘ</summary><div class="c-ayuda-txt">${html}</div></details>` : '');
+    const titulo = (t, html, extra = '') => `<div class="c-tit"><h2>${t}</h2>${ayuda(html)}${extra}</div>`;
 
     const asesorOpts = [...new Set([...data.facturas, ...data.metas].filter((r) => pasa(r, { ignorarAsesor: true })).map((r) => r.asesor))].sort((a, b) => a.localeCompare(b, 'es'));
     const regionAs = new Map();
@@ -261,7 +268,7 @@
       + (hayAnt ? `<td class="num" title="${f.anio - 1}: ${money(o.an)}">${varTxt(o.fa, o.an)}</td>` : '');
     const chip = (attr, val, cur, label = val) => `<button class="chip ${cur ? 'on' : ''}" data-${attr}="${esc(val)}">${esc(label)}</button>`;
     const barra = (fa, me, max) => `<div class="pbar" title="Facturado ${money(fa)} · Meta ${money(me)}">${me > 0 ? `<span class="pm" style="width:${(me / max) * 100}%"></span>` : ''}<span class="pf ${me > 0 && fa >= me ? 'ok' : ''}" style="width:${(fa / max) * 100}%"></span></div>`;
-    const grupoCard = (titulo, rows, nota) => `<div class="card"><h2>${titulo}</h2>${nota ? `<p class="muted" style="margin-top:0;font-size:.8rem">${nota}</p>` : ''}<div style="overflow-x:auto"><table class="mini"><thead><tr><th class="nosort"></th><th class="nosort num">Facturado</th><th class="nosort num">Meta</th><th class="nosort num">Cumpl.</th>${enCurso ? '<th class="nosort num">Proyección</th>' : ''}${hayAnt ? '<th class="nosort num">vs. año ant.</th>' : ''}</tr></thead><tbody>${
+    const grupoCard = (tit, rows, nota) => `<div class="card">${titulo(tit, nota)}<div style="overflow-x:auto"><table class="mini c-resp"><thead><tr><th class="nosort"></th><th class="nosort num">Facturado</th><th class="nosort num">Meta</th><th class="nosort num">Cumpl.</th>${enCurso ? '<th class="nosort num">Proyección</th>' : ''}${hayAnt ? '<th class="nosort num">vs. año ant.</th>' : ''}</tr></thead><tbody>${
       rows.map((r) => `<tr><td><b>${esc(r.g === 'Sin asignar' ? 'Sin región' : r.g)}</b></td><td class="num">${money(r.fa)}</td><td class="num muted">${r.me ? money(r.me) : '—'}</td><td class="num">${r.p == null ? '—' : enCurso ? pct(r.p) : `<span class="badge ${estado(r.p)[1]}">${pct(r.p)}</span>`}</td>${enCurso ? `<td class="num">${r.pp == null ? money(r.py) : `<span class="badge ${estado(r.pp)[1]}">${pct(r.pp)}</span>`}</td>` : ''}${hayAnt ? `<td class="num" title="Año anterior: ${money(r.an)}">${varTxt(r.fa, r.an)}</td>` : ''}</tr>`).join('')}</tbody></table></div></div>`;
 
     const corte = new Date((data.corte || data.facturas.reduce((m, r) => (r.fecha > m ? r.fecha : m), '')) + 'T12:00').toLocaleDateString('es-EC', { day: 'numeric', month: 'long', year: 'numeric' });
@@ -287,34 +294,51 @@
           <button class="small" id="c-reset">Quitar filtros</button></div>
       </div>
 
-      <p class="lead">${meta > 0
-        ? `<b>${esc(periodoTxt)}</b>: se facturaron <b>${money(facturado)}</b>, el <b>${pct(cumpl)}</b> de la meta de <b>${money(meta)}</b>${nM > 1 ? ` (${nM} meses × ${money(meta / nM)})` : ''}.${enCurso ? ` Al ritmo actual se cerraría en <b>${money(proyTot)}</b> (<b>${pct(pProy)}</b> de la meta).` : ''} <span class="badge ${estCls}">${estTxt}</span>`
-        : `<b>${esc(periodoTxt)}</b>: se facturaron <b>${money(facturado)}</b>.${enCurso ? ` Al ritmo actual se cerraría en <b>${money(proyTot)}</b>.` : ''} Con estos filtros no hay meta cargada.`}${hayAnt && antTot > 0 ? ` Frente al mismo periodo de ${f.anio - 1} (${money(antTot)}): ${varTxt(facturado, antTot)}.` : ''}
-        ${proyAnio != null ? `<br><span style="font-size:.92rem">Año ${f.anio}: llevamos <b>${money(ytd)}</b>; al ritmo del año cerraríamos en unos <b>${money(proyAnio)}</b>${metaAnio > 0 ? `, el <b>${pct((proyAnio / metaAnio) * 100)}</b> de la meta anual de ${money(metaAnio)}` : ''}.</span>` : ''}</p>
+      ${(() => {
+        // Barra de avance: lo facturado, dónde deberíamos ir a la fecha (ritmo) y la proyección al cierre, frente a la meta
+        const esperado = meta * fMeta, escala = Math.max(meta, facturado, enCurso ? proyTot : 0) || 1, w = (v) => `${Math.min(100, (v / escala) * 100)}%`;
+        const estHoy = meta > 0 ? estado(enCurso ? pProy : cumpl) : null;
+        const mini = [
+          enCurso ? ['Proyección al cierre', money(proyTot), meta ? `${pct(pProy)} de la meta · ${habHechos} de ${habMes} días hábiles` : `${habHechos} de ${habMes} días hábiles`] : ['Facturas', int(periodo.length), `Ticket promedio ${money(periodo.length ? facturado / periodo.length : 0)}`],
+          hayAnt ? [`Frente a ${f.anio - 1}`, varTxt(facturado, antTot), `${money(antTot)} en el mismo periodo`] : null,
+          ['Clientes atendidos', int(clientes), `Ticket promedio ${money(periodo.length ? facturado / periodo.length : 0)}`],
+          ['Cotizaciones ganadas', pct(ck.conv), `${int(ck.gan)} de ${int(ck.env)} · ${pct(ck.convV)} en valor`],
+        ].filter(Boolean);
+        return `<div class="card c-hero">
+          <div class="c-hero-top">
+            <div><div class="c-hero-lbl">Facturado · ${esc(periodoTxt)}</div><div class="c-hero-val">${money(facturado)}</div>
+              <div class="c-hero-sub">${meta > 0 ? `de una meta de <b>${money(meta)}</b>${nM > 1 ? ` <span class="muted">(${nM} meses × ${money(meta / nM)})</span>` : ''}` : 'Con estos filtros no hay meta cargada'}</div></div>
+            ${meta > 0 ? `<div class="c-hero-pct"><div class="c-hero-num">${pct(cumpl)}</div><div class="muted">de la meta</div>${estHoy ? `<span class="badge ${estHoy[1]}" title="${enCurso ? 'Según la proyección al cierre' : 'Según lo facturado'}">${estHoy[0]}</span>` : ''}</div>` : ''}
+          </div>
+          ${meta > 0 ? `<div class="c-meta" role="img" aria-label="Facturado ${money(facturado)} de ${money(meta)}">
+              ${enCurso ? `<span class="c-meta-proy" style="width:${w(proyTot)}" title="Proyección al cierre: ${money(proyTot)}"></span>` : ''}
+              <span class="c-meta-fac ${estHoy ? estHoy[1] : ''}" style="width:${w(facturado)}" title="Facturado: ${money(facturado)}"></span>
+              <span class="c-meta-linea" style="left:${w(meta)}" title="Meta: ${money(meta)}"></span>
+              ${enCurso ? `<span class="c-meta-hoy" style="left:${w(esperado)}" title="A la fecha deberíamos ir en ${money(esperado)}"></span>` : ''}
+            </div>
+            <div class="c-meta-ley"><span><i class="c-k fac ${estHoy ? estHoy[1] : ''}"></i>Facturado ${money(facturado)}</span>
+              ${enCurso ? `<span><i class="c-k hoy"></i>A hoy deberíamos ir en ${money(esperado)} (${pct(fMeta * 100)})</span><span><i class="c-k proy"></i>Proyección ${money(proyTot)}</span>` : ''}
+              <span><i class="c-k meta"></i>Meta ${money(meta)}</span></div>
+            <p class="c-hero-txt">${facturado >= meta ? `✔ Meta superada por <b>${money(facturado - meta)}</b>.` : `Faltan <b>${money(meta - facturado)}</b>${enCurso && habResta ? `: <b>${money((meta - facturado) / habResta)}</b> por día hábil en los ${habResta} que quedan de ${MESES_L[cM - 1]}` : ''}.`}</p>` : ''}
+          <div class="c-mini">${mini.map(([l, v, s]) => `<div class="c-mini-i"><div class="label">${l}</div><div class="value">${v}</div><div class="sub">${s}</div></div>`).join('')}</div>
+          ${proyAnio != null ? `<p class="c-anio">Año ${f.anio}: llevamos <b>${money(ytd)}</b>; al ritmo del año cerraríamos en unos <b>${money(proyAnio)}</b>${metaAnio > 0 ? `, el <b>${pct((proyAnio / metaAnio) * 100)}</b> de la meta anual de ${money(metaAnio)}` : ''}.</p>` : ''}
+        </div>`;
+      })()}
 
-      <div class="kpis">
-        <div class="card kpi"><div class="label">Facturado</div><div class="value">${money(facturado)}</div><div class="sub">${int(periodo.length)} facturas${hayAnt ? ` · ${varTxt(facturado, antTot)} vs. ${f.anio - 1}` : ''}</div></div>
-        <div class="card kpi"><div class="label">Cumplimiento de meta</div><div class="value">${pct(cumpl)}</div><div class="sub">Meta ${meta ? money(meta) : '—'}${meta ? (facturado >= meta ? ` · superada por ${money(facturado - meta)}` : ` · faltan ${money(meta - facturado)}`) : ''}${enCurso && meta ? `<br>A la fecha debería ir en ${money(meta * fMeta)} (${pct(fMeta * 100)} de la meta)` : ''}</div></div>
-        ${enCurso ? `<div class="card kpi"><div class="label">Proyección al cierre</div><div class="value">${money(proyTot)}</div><div class="sub">${meta ? `${pct(pProy)} de la meta` : 'Sin meta'} · ${habHechos} de ${habMes} días hábiles de ${MESES_L[cM - 1]}${meta > facturado && habResta ? `<br>Para cumplir faltan ${money((meta - facturado) / habResta)} por día hábil` : ''}</div></div>` : ''}
-        <div class="card kpi"><div class="label">Clientes atendidos</div><div class="value">${int(clientes)}</div><div class="sub">Ticket promedio ${money(periodo.length ? facturado / periodo.length : 0)}</div></div>
-        <div class="card kpi"><div class="label">Conversión de cotizaciones</div><div class="value">${pct(ck.conv)}</div><div class="sub">${int(ck.gan)} ganadas de ${int(ck.env)} · ${pct(ck.convV)} en valor</div></div>
-      </div>
-
-      <div class="grid-2"><div class="card"><h2>Por empresa</h2><p class="muted" style="margin-top:0;font-size:.8rem">Contribución: qué parte de lo facturado aporta cada empresa.</p><div style="overflow-x:auto"><table class="mini"><thead><tr><th class="nosort"></th><th class="nosort num">Facturado</th><th class="nosort num">Contribución</th>${enCurso ? '<th class="nosort num">Proyección</th>' : ''}${hayAnt ? '<th class="nosort num">vs. año ant.</th>' : ''}</tr></thead><tbody>${
+      <div class="grid-2"><div class="card">${titulo('Por empresa', '<b>Contribución</b>: qué parte de lo facturado aporta cada empresa.')}<div style="overflow-x:auto"><table class="mini c-resp"><thead><tr><th class="nosort"></th><th class="nosort num">Facturado</th><th class="nosort num">Contribución</th>${enCurso ? '<th class="nosort num">Proyección</th>' : ''}${hayAnt ? '<th class="nosort num">vs. año ant.</th>' : ''}</tr></thead><tbody>${
         porEmpresa.map((r) => `<tr><td><b>${esc(r.g)}</b></td><td class="num">${money(r.fa)}</td><td class="num"><b>${pct(facturado ? (r.fa / facturado) * 100 : null)}</b></td>${enCurso ? `<td class="num">${money(r.py)}</td>` : ''}${hayAnt ? `<td class="num" title="Año anterior: ${money(r.an)}">${varTxt(r.fa, r.an)}</td>` : ''}</tr>`).join('')}</tbody></table></div></div>${grupoCard('Por región', porRegion, regionPorCartera ? 'Meta por carteras: Costa = Global + Foránea · Sierra = S2, S3, PDV y CAP.' : '')}</div>
 
       ${equipo.length || lider || miFila ? `<div class="card" style="margin-bottom:16px">
-        <h2>${miFila ? 'Mi aporte' : 'Por proceso'}</h2>
-        <p class="muted" style="margin-top:0;font-size:.85rem">${miFila
+        ${titulo(miFila ? 'Mi aporte' : 'Por proceso', `${miFila
           ? `Lo que facturaste frente a tu propia meta como <b>${esc(miFila.cargo)}</b> de ${esc(miFila.proceso || 'tu proceso')}. Todo lo que facturas suma a la meta del proceso.`
           : 'ATD y ATV frente a su propia meta. La meta del <b>asesor comercial</b> es la meta del proceso (si no tiene una cargada, se usa la suma de las metas de sus ATD y ATV): el total suma lo facturado por sus ATD, ATV y lo que vendió el asesor comercial, frente a esa meta. <b>Aporte</b> es qué parte de la meta del grupo cubre lo que facturó cada uno.'
-            + (lider ? ' La meta del <b>líder comercial</b> (ST + IP) es la meta del equipo: el total suma los procesos y lo que vendió el líder, frente a esa meta.' : '')} Respeta los meses y la empresa elegidos; no depende de los filtros de región, proceso ni asesor.</p>
+            + (lider ? ' La meta del <b>líder comercial</b> (ST + IP) es la meta del equipo: el total suma los procesos y lo que vendió el líder, frente a esa meta.' : '')} Respeta los meses y la empresa elegidos; no depende de los filtros de región, proceso ni asesor.`)}
         ${miFila ? `<div class="kpis" style="margin-bottom:12px">
           <div class="kpi tile"><div class="label">Aporte a ${esc(miFila.proceso || 'tu proceso')}</div><div class="value" style="font-size:1.25rem">${money(miFila.fa)}</div><div class="sub">${int(facEq.filter((r) => r.asesor === miFila.nombre).length)} facturas</div></div>
           <div class="kpi tile"><div class="label">Mi meta</div><div class="value" style="font-size:1.25rem">${miFila.me ? money(miFila.me) : '—'}</div><div class="sub">${miFila.me ? (miFila.fa >= miFila.me ? `Superada por ${money(miFila.fa - miFila.me)}` : `Faltan ${money(miFila.me - miFila.fa)}`) : 'Sin meta cargada'}</div></div>
           <div class="kpi tile"><div class="label">Cumplimiento</div><div class="value" style="font-size:1.25rem">${pct(miFila.p)}</div><div class="sub">${enCurso && miFila.me ? `Proyección ${money(miFila.py)} · ${pct(miFila.pp)}` : miFila.me ? `<span class="badge ${estado(miFila.p)[1]}">${estado(miFila.p)[0]}</span>` : ''}</div></div>
         </div>` : ''}
-        <div style="overflow-x:auto"><table class="mini proc-tabla">
+        <div style="overflow-x:auto"><table class="mini proc-tabla c-resp">
           <thead><tr><th class="nosort"></th><th class="nosort num">Facturado</th><th class="nosort num">Meta</th><th class="nosort num">Cumpl.</th>${miFila ? '' : '<th class="nosort num" title="Qué parte de la meta del grupo cubre lo que facturó cada uno">Aporte</th>'}${enCurso ? '<th class="nosort num">Proyección</th>' : ''}${hayAnt ? `<th class="nosort num">vs. ${f.anio - 1}</th>` : ''}<th class="nosort">Estado</th></tr></thead>
           <tbody>${(() => {
             // aporte: lo facturado frente a la meta del grupo al que suma (proceso o equipo completo)
@@ -334,16 +358,19 @@
       </div>` : ''}
 
       <div class="card" style="margin-bottom:16px">
-        <h2>Ventas por cartera</h2>
-        <p class="muted" style="margin-top:0;font-size:.85rem">Global: C1, C2 y C3 · Foránea: C5, C7 y C8 · Sierra: S2, S3, PDV y CAP · Otras: el resto. ${verMetaCartera ? `Cada cartera frente a su meta${nM > 1 ? ` (${nM} meses)` : ''}; la meta del grupo es la suma de sus carteras. Las metas por cartera se editan en Actualizar datos.` : window.PotentaAuth.esAsesor() ? '' : 'Las metas por cartera son de toda la empresa: se muestran sin filtros de región, empresa, proceso ni asesor.'}</p>
-        ${gruposCartera.map((x) => { const [, c] = estado(x.p); return `<div class="cart-grupo">
-          <div class="cart-head"><b>${esc(x.g)}</b> <span class="muted">${x.cods.length ? esc(x.cods.join(' · ')) : 'otras carteras'}</span>
-            <span class="cart-tot">${money(x.fa)}${x.me ? ` <span class="badge ${c}">${pct(x.p)}</span> <span class="muted">de ${money(x.me)}</span>` : ` <span class="muted">· ${pct(facturado ? (x.fa / facturado) * 100 : null)} del total</span>`}</span></div>
-          <div class="cart-grid">${x.xs.map((k) => { const [et, ec] = estado(k.p); return `<div class="kpi tile"><div class="label">Cartera ${esc(k.c)}</div><div class="value" style="font-size:1.15rem">${money(k.fa)}</div><div class="sub">${k.me
-              ? `<span class="badge ${ec}" title="${et}">${pct(k.p)}</span> de ${money(k.me)}<br>${k.fa >= k.me ? `Superada por ${money(k.fa - k.me)}` : `Faltan ${money(k.me - k.fa)}`} · ${int(k.n)} fact.`
-              : `${pct(facturado ? (k.fa / facturado) * 100 : null)} del total · ${int(k.n)} fact. · ${int(k.cli.size)} cli.`}</div></div>`; }).join('')
-            || x.cods.map((k) => `<div class="kpi tile vacio"><div class="label">Cartera ${esc(k)}</div><div class="value" style="font-size:1.15rem">$0</div><div class="sub">Sin facturas</div></div>`).join('')}</div>
-        </div>`; }).join('')}
+        ${titulo('Ventas por cartera', `Global: C1, C2 y C3 · Foránea: C5, C7 y C8 · Sierra: S2, S3, PDV y CAP · Otras: el resto. ${verMetaCartera ? `Cada cartera frente a su meta${nM > 1 ? ` (${nM} meses)` : ''}; la meta del grupo es la suma de sus carteras. Las metas por cartera se editan en Actualizar datos.` : window.PotentaAuth.esAsesor() ? '' : 'Las metas por cartera son de toda la empresa: se muestran sin filtros de región, empresa, proceso ni asesor.'} Las carteras sin facturas en el periodo se listan en una sola línea.`)}
+        ${(() => {
+          const conMetaC = gruposCartera.some((x) => x.me > 0);
+          const prog = (p, cls) => `<div class="c-prog" title="${pct(p)}"><span class="${cls}" style="width:${Math.min(100, p || 0)}%"></span></div>`;
+          const cols = conMetaC ? 7 : 5;
+          return `<div style="overflow-x:auto"><table class="mini c-resp c-cart"><thead><tr><th class="nosort">Cartera</th><th class="nosort num">Facturado</th>${conMetaC ? '<th class="nosort num">Meta</th><th class="nosort" style="min-width:120px">Avance</th><th class="nosort num">Cumpl.</th>' : '<th class="nosort num">% del total</th>'}<th class="nosort num">Facturas</th>${conMetaC ? '' : '<th class="nosort num">Clientes</th>'}</tr></thead><tbody>${gruposCartera.map((x) => {
+            const [, c] = estado(x.p), activas = x.xs.filter((k) => k.fa > 0), ceros = [...x.xs.filter((k) => k.fa <= 0).map((k) => k.c), ...(x.xs.length ? [] : x.cods)];
+            const fila = (k) => { const [et, ec] = estado(k.p); return `<tr><td><span style="padding-left:12px">${esc(k.c)}</span></td><td class="num">${money(k.fa)}</td>${conMetaC ? `<td class="num muted">${k.me ? money(k.me) : '—'}</td><td>${k.me ? prog(k.p, ec) : ''}</td><td class="num">${k.me ? `<span class="badge ${ec}" title="${et}">${pct(k.p)}</span>` : '—'}</td>` : `<td class="num">${pct(facturado ? (k.fa / facturado) * 100 : null)}</td>`}<td class="num">${int(k.n)}</td>${conMetaC ? '' : `<td class="num">${int(k.cli.size)}</td>`}</tr>`; };
+            return `<tr class="grupo-row"><td><b>${esc(x.g)}</b> <span class="muted">${x.cods.length ? esc(x.cods.join(' · ')) : 'otras'}</span></td><td class="num"><b>${money(x.fa)}</b></td>${conMetaC ? `<td class="num muted">${x.me ? money(x.me) : '—'}</td><td>${x.me ? prog(x.p, c) : ''}</td><td class="num">${x.me ? `<span class="badge ${c}">${pct(x.p)}</span>` : '—'}</td>` : `<td class="num">${pct(facturado ? (x.fa / facturado) * 100 : null)}</td>`}<td class="num">${int(sum(x.xs, (k) => k.n))}</td>${conMetaC ? '' : `<td class="num">${int(new Set(x.xs.flatMap((k) => [...k.cli])).size)}</td>`}</tr>`
+              + activas.map(fila).join('')
+              + (ceros.length ? `<tr class="c-cero"><td colspan="${cols}"><span class="muted">Sin facturas: ${ceros.map((k) => { const me = (x.xs.find((z) => z.c === k) || {}).me; return `${esc(k)}${me ? ` (meta ${money(me)})` : ''}`; }).join(' · ')}</span></td></tr>` : '');
+          }).join('')}</tbody></table></div>`;
+        })()}
         ${cruceSierra.length ? `<div class="cart-cruce">
           <h3>Carteras de Sierra facturadas por asesores de Costa · ${money(sum(cruceSierra, (x) => x.fa))}</h3>
           <p class="muted" style="margin:0 0 8px;font-size:.85rem">Revísalas: si corresponden a Costa, la venta ya suma a su asesor y a la región Costa; aquí solo se separan para validarlas.</p>
@@ -366,10 +393,9 @@
       </div>
 
       <div class="card" style="margin-bottom:16px">
-        <div class="card-head"><h2>Asesores frente a su meta</h2>
+        <div class="card-head"><div class="c-tit"><h2>Asesores frente a su meta</h2>${ayuda(`La barra clara es la meta; el relleno, lo facturado en los meses elegidos. La meta es mensual y se multiplica por los meses elegidos (${nM} ${nM === 1 ? 'mes' : 'meses'}).${enCurso ? ` <b>Proyección</b>: lo que cerraría cada uno si sigue al ritmo de ${MESES_L[cM - 1]} (${habHechos} de ${habMes} días hábiles); el <b>estado</b> se calcula con la proyección. <b>Falta por día</b>: lo que necesita facturar cada día hábil que queda (${habResta}) para llegar a la meta.` : ''}${hayAnt ? ` <b>vs. ${f.anio - 1}</b>: variación frente al mismo periodo del año anterior.` : ''}`)}</div>
           <select id="c-orden" style="width:auto"><option value="facturado" ${f.orden === 'facturado' ? 'selected' : ''}>Ordenar por facturado</option><option value="pct" ${f.orden === 'pct' ? 'selected' : ''}>Ordenar por cumplimiento</option><option value="nombre" ${f.orden === 'nombre' ? 'selected' : ''}>Ordenar por nombre</option></select></div>
-        <p class="muted" style="margin-top:0;font-size:.85rem">La barra clara es la meta; el relleno, lo facturado en los meses elegidos. La meta es mensual y se multiplica por los meses elegidos (${nM} ${nM === 1 ? 'mes' : 'meses'}).${enCurso ? ` <b>Proyección</b>: lo que cerraría cada uno si sigue al ritmo de ${MESES_L[cM - 1]} (${habHechos} de ${habMes} días hábiles); el <b>estado</b> se calcula con la proyección. <b>Falta por día</b>: lo que necesita facturar cada día hábil que queda (${habResta}) para llegar a la meta.` : ''}${hayAnt ? ` <b>vs. ${f.anio - 1}</b>: variación frente al mismo periodo del año anterior.` : ''}</p>
-        <div class="table-wrap flat"><table>
+        <div class="table-wrap flat"><table class="c-resp">
           <thead><tr><th class="nosort">Asesor</th><th class="nosort">Región</th><th class="nosort" style="min-width:160px"></th><th class="nosort num">Facturado</th><th class="nosort num">Meta</th><th class="nosort num">Cumpl.</th>${enCurso ? '<th class="nosort num">Proyección</th><th class="nosort num">Falta por día</th>' : ''}${hayAnt ? `<th class="nosort num">vs. ${f.anio - 1}</th>` : ''}<th class="nosort">Estado</th></tr></thead>
           <tbody>${bloques.map((b) => { const [tb, cb] = estado(b.pp); return `<tr class="grupo-row"><td colspan="3"><b>${esc(b.label)}</b> <span class="muted">· ${b.xs.length} ${b.xs.length === 1 ? 'asesor' : 'asesores'}</span></td><td class="num">${money(b.fa)}</td><td class="num muted">${b.me ? money(b.me) : '—'}</td><td class="num">${pct(b.p)}</td>${extra(b)}<td>${b.me ? `<span class="badge ${cb}">${tb}</span>` : ''}</td></tr>`
             + b.xs.map((a) => { const [t, c] = estado(a.pp); return `<tr><td><b>${esc(a.asesor)}</b></td><td class="muted">${esc(b.g === 'Sin asignar' ? 'Sin región' : b.g)}</td><td>${barra(a.fa, a.me, maxAs)}</td><td class="num">${money(a.fa)}</td><td class="num muted">${a.me ? money(a.me) : '—'}</td><td class="num">${pct(a.p)}</td>${extra(a)}<td><span class="badge ${c}">${t}</span></td></tr>`; }).join(''); }).join('') || '<tr><td colspan="10" class="empty">Sin datos con estos filtros.</td></tr>'}</tbody>
@@ -384,7 +410,7 @@
           <div class="kpi tile"><div class="label">Abiertas / sin venta</div><div class="value" style="font-size:1.25rem">${int(ck.ab)} / ${int(ck.per)}</div><div class="sub">&nbsp;</div></div>
           <div class="kpi tile"><div class="label">Días promedio de cierre</div><div class="value" style="font-size:1.25rem">${ck.dias == null ? '—' : ck.dias.toFixed(1)}</div><div class="sub">de las ganadas</div></div>
         </div>
-        <div class="table-wrap flat"><table>
+        <div class="table-wrap flat"><table class="c-resp">
           <thead><tr><th class="nosort">Asesor</th><th class="nosort num">Enviadas</th><th class="nosort num">Ganadas</th><th class="nosort num">Conversión</th><th class="nosort num">Conv. en valor</th><th class="nosort num">Valor ganado</th><th class="nosort num">Días cierre</th></tr></thead>
           <tbody>${cotAs.map((a) => `<tr><td><b>${esc(a.asesor)}</b></td><td class="num">${int(a.env)}</td><td class="num">${int(a.gan)}</td><td class="num">${pct(a.conv)}</td><td class="num">${pct(a.convV)}</td><td class="num">${money(a.vg)}</td><td class="num">${a.dias == null ? '—' : a.dias.toFixed(1)}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">Sin cotizaciones con estos filtros.</td></tr>'}</tbody>
         </table></div>
@@ -401,10 +427,19 @@
           </table></div>
         </div>
         <div class="card">
-          <h2>Principales clientes</h2>
-          ${topCli.length ? `<ul class="list">${topCli.map(([c, v]) => `<li><span>${esc(c)}</span><b>${money(v)}</b></li>`).join('')}</ul>` : '<p class="muted">Sin facturas con estos filtros.</p>'}
+          ${titulo('Principales clientes', `Los 10 que más facturaron en el periodo. <b>%</b>: parte del total facturado.${hayAnt ? ` <b>vs. ${f.anio - 1}</b>: frente al mismo periodo del año anterior.` : ''}${conFicha.size ? ' Toca un cliente para ver su ficha: lo que ha comprado y qué ofrecerle.' : ''}`)}
+          ${topCli.length ? `<div style="overflow-x:auto"><table class="mini c-resp c-top"><thead><tr><th class="nosort">Cliente</th><th class="nosort num">Facturado</th><th class="nosort num">%</th>${hayAnt ? `<th class="nosort num">vs. ${f.anio - 1}</th>` : ''}</tr></thead>
+            <tbody>${topCli.map(([c, v]) => `<tr><td>${cliHtml(c)}</td><td class="num"><b>${money(v)}</b></td><td class="num muted">${pct(facturado ? (v / facturado) * 100 : null)}</td>${hayAnt ? `<td class="num">${cmAnt.get(c) ? varTxt(v, cmAnt.get(c)) : '<span class="muted" title="No compró en el mismo periodo del año anterior">Nuevo</span>'}</td>` : ''}</tr>`).join('')}</tbody></table></div>` : '<p class="muted">Sin facturas con estos filtros.</p>'}
         </div>
       </div>`;
+
+    // En el celular las tablas se ven como tarjetas: cada celda lleva el nombre de su columna
+    $$('table.c-resp', root).forEach((t) => {
+      const ths = $$('thead th', t).map((h) => h.textContent.trim());
+      $$('tbody tr', t).forEach((tr) => { let i = 0; [...tr.children].forEach((td) => { if (i > 0 && ths[i] && td.colSpan === 1) td.dataset.l = ths[i]; i += td.colSpan || 1; }); });
+    });
+    // Solo una ayuda (ⓘ) abierta a la vez
+    $$('.c-ayuda', root).forEach((d) => d.addEventListener('toggle', () => { if (d.open) $$('.c-ayuda[open]', root).forEach((o) => { if (o !== d) o.open = false; }); }));
 
     // Eventos
     const rerender = () => render(root);
