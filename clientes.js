@@ -182,7 +182,8 @@
       const grupos = [...porCat.values()].sort((a, b) => b.uds - a.uds || a.nombre.localeCompare(b.nombre, 'es'));
       const maxUds = Math.max(1, ...grupos.map((g) => g.uds));
       const V = ventas(), anios = V.anios, conStock = V.st.length > 0, kc = normC(c.nombre);
-      const porAnio = (x) => V.porCli.get(`${kc}|${csDe(x)}`);
+      // En SAP el artículo puede estar con su CodSEIN o con el código del Excel (Ref.)
+      const porAnio = (x) => V.porCli.get(`${kc}|${csDe(x)}`) || V.porCli.get(`${kc}|${String(x.codigo || '').toUpperCase()}`);
       return `<section class="cl-proc">
         <h2 class="cl-proc-tit">${pr === 'Automatización' ? '⚙️' : '📏'} ${esc(pr)} <span class="muted" style="font-weight:400;font-size:.9rem">· ${int(comprados.length)} artículos · ${int(uds)} unidades</span></h2>
         <div class="grid-2 cl-grid ${anios.length || conStock ? 'cl-ancho' : ''}">
@@ -383,8 +384,9 @@
     return vIdx;
   }
   // Stock disponible del artículo en su empresa (si no, en la otra); null si SAP no lo tiene como inventariable
-  const stockDe = (x) => { const cs = csDe(x); if (!cs) return null; const s = ventas().stock;
-    const v = s.get(`${x.empresa}|${cs}`) ?? s.get(`IP|${cs}`) ?? s.get(`ST|${cs}`); return v ?? null; };
+  const stockDe = (x) => { const s = ventas().stock;
+    for (const c of [csDe(x), String(x.codigo || '').toUpperCase()]) { if (!c) continue; const v = s.get(`${x.empresa}|${c}`) ?? s.get(`IP|${c}`) ?? s.get(`ST|${c}`); if (v != null) return v; }
+    return null; };
   const stockHtml = (v) => (v == null ? '<span class="muted">—</span>' : `<span class="cl-stock ${v > 0 ? 'si' : 'no'}">${int(v)}</span>`);
 
   function cargarPdfjs() {
