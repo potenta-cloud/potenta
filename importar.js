@@ -271,6 +271,7 @@
     }
 
     // Metas
+    st.metas.filter((m) => String(m.asesor || '').trim() && !(Number(m.meta) > 0)).forEach((m) => avisos.push(`Metas: "${m.asesor.trim()}" no tiene meta (o es 0), así que esa fila no se guardará. Si solo quieres darle acceso, agrégalo en Equipo comercial.`));
     const metas = st.metas.filter((m) => m.asesor && Number(m.meta) > 0).map((m) => ({ asesor: m.asesor.trim(), region: m.region || region(m.asesor.trim()), tipo: m.tipo, empresa: m.empresa, meta: Number(m.meta) }));
 
     // Equipo comercial
@@ -355,7 +356,7 @@
         <datalist id="imp-asesores">${[...new Set([...(st.actual.facturas || []), ...st.metas, ...st.equipo, ...A().cuentas()].map((f) => String(f.asesor || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es')).map((a) => `<option value="${esc(a)}">`).join('')}</datalist>
         <div class="table-wrap flat"><table class="metas-tbl"><thead><tr><th class="nosort">Asesor</th><th class="nosort">Región</th><th class="nosort">Empresa</th><th class="nosort">Tipo</th><th class="nosort num">Meta mensual</th><th class="nosort"></th></tr></thead>
           <tbody>${filasMeta}</tbody></table></div>
-        <button class="small" id="imp-addmeta" style="margin-top:8px">+ Agregar asesor / meta</button>
+        <div class="toolbar" style="margin-top:8px"><button class="small" id="imp-addmeta">+ Agregar asesor / meta</button> <button class="small primary" data-guardar>💾 Guardar cambios</button></div>
         <p class="muted" style="margin:8px 0 0;font-size:.85rem">Puedes agregar a alguien que todavía no factura: escribe su nombre tal como aparecerá en SAP. Desde que empiece a facturar, sus ventas se suman solas a su meta. Si un asesor comercial no tiene meta, su proceso usa la suma de las metas de sus ATD y ATV.</p>
       </section>
       <section class="card imp-sec">
@@ -367,7 +368,7 @@
             <td><input data-mc="cartera" value="${esc(x.cartera)}" style="max-width:120px"></td>
             <td><input data-mc="meta" type="number" min="0" step="0.01" value="${esc(x.meta)}" style="text-align:right"></td>
             <td><button class="icon" data-delmc="${i}" title="Quitar">✕</button></td></tr>`; }).join('')}</tbody></table></div>
-        <div class="toolbar" style="margin-top:8px"><button class="small" id="imp-addmc">+ Agregar cartera</button> <button class="small ghost" id="imp-basemc">Restablecer metas iniciales</button></div>
+        <div class="toolbar" style="margin-top:8px"><button class="small" id="imp-addmc">+ Agregar cartera</button> <button class="small primary" data-guardar>💾 Guardar cambios</button> <button class="small ghost" id="imp-basemc">Restablecer metas iniciales</button></div>
       </section>
       <section class="card imp-sec">
         <h2>${st.libros.length ? '5' : '4'}. Equipo comercial</h2>
@@ -376,10 +377,10 @@
           El usuario se vincula al asesor en Usuarios. Se guarda al publicar.</p>
         <div class="table-wrap flat"><table class="equipo-tbl"><thead><tr><th class="nosort">Asesor</th><th class="nosort">Cargo</th><th class="nosort">Proceso</th><th class="nosort">Usuario</th><th class="nosort"></th></tr></thead>
           <tbody>${filasEq}</tbody></table></div>
-        <div class="toolbar" style="margin-top:8px"><button class="small" id="imp-addeq">+ Agregar al equipo</button> <button class="small ghost" id="imp-baseeq">Restablecer equipo inicial</button></div>
+        <div class="toolbar" style="margin-top:8px"><button class="small" id="imp-addeq">+ Agregar al equipo</button> <button class="small primary" data-guardar>💾 Guardar cambios</button> <button class="small ghost" id="imp-baseeq">Restablecer equipo inicial</button></div>
       </section>
       <section class="card imp-sec">
-        <h2>${st.libros.length ? '6' : '5'}. Revisar y publicar</h2>
+        <h2 id="imp-pubh">${st.libros.length ? '6' : '5'}. Revisar, guardar y publicar</h2>
         <div id="imp-prev"></div>
         <div class="form-grid" style="margin-top:12px">
           <div class="full"><label for="imp-token">Token de GitHub <span class="muted">(se guarda solo en este navegador)</span></label>
@@ -394,11 +395,12 @@
             <li>Genera el token, cópialo y pégalo arriba. Úsalo solo en tu equipo.</li>
           </ol></details>
         <div class="toolbar" style="margin-top:14px">
-          <button class="primary" id="imp-publicar">Publicar en GitHub</button>
+          <button class="primary" id="imp-publicar">💾 Guardar y publicar</button>
           ${token ? '<button class="ghost small" id="imp-olvidar">Olvidar token</button>' : ''}
         </div>
         <p id="imp-msg" class="${st.msg.startsWith('✔') ? 'ok-msg' : 'form-error'}" ${st.msg ? '' : 'hidden'}>${esc(st.msg)}</p>
       </section>
+      <div class="imp-barra" id="imp-barra" hidden><span id="imp-btxt"></span><button class="primary" data-guardar>💾 Guardar cambios</button></div><div class="imp-esp"></div>
 
       <section class="card imp-sec">
         <div class="card-head"><h2>Mantenimiento: historial del repositorio</h2><span class="muted" style="font-size:.85rem" id="imp-tam">Tamaño en GitHub: …</span></div>
@@ -435,6 +437,24 @@
       ${avisos.map((a) => `<p class="muted" style="margin:6px 0 0;font-size:.9rem">⚠ ${esc(a)}</p>`).join('')}`;
     const btn = $('#imp-publicar', root);
     if (btn) btn.disabled = !r;
+    // Cambios sin guardar (metas, metas por cartera, equipo o un Excel nuevo) -> barra fija abajo con el botón Guardar
+    const barra = $('#imp-barra', root);
+    if (barra) {
+      const igual = (a, b, k) => JSON.stringify(a.map(k).sort()) === JSON.stringify(b.map(k).sort());
+      const act = st.actual || {};
+      const pend = [];
+      if (r) {
+        if (r.nuevos.facturas || r.nuevos.productos || r.nuevos.cotizaciones) pend.push('datos del Excel');
+        if (!igual(r.metas, act.metas || [], (x) => [x.asesor, x.region, x.tipo, x.empresa, Number(x.meta)].join('|'))) pend.push('metas');
+        if (!igual(r.metasCartera, A().metasCarteraDe(act), (x) => [String(x.cartera).trim().toUpperCase(), Number(x.meta)].join('|'))) pend.push('metas por cartera');
+        if (!igual(r.equipo, A().equipoDe(act), (x) => [x.asesor, x.cargo, x.cargo === 'Líder' ? '' : x.proceso].join('|'))) pend.push('equipo comercial');
+      }
+      const hayErr = errores.length > 0;
+      barra.hidden = !pend.length && !hayErr;
+      barra.classList.toggle('err', hayErr);
+      $('#imp-btxt', root).textContent = hayErr ? `Hay ${errores.length === 1 ? 'un error' : `${errores.length} errores`} que corregir antes de guardar (míralos en «Revisar, guardar y publicar»).` : `Tienes cambios sin guardar: ${pend.join(', ')}.`;
+      $$('[data-guardar]', root).forEach((b) => { b.disabled = false; });
+    }
   }
 
   function bind(root) {
@@ -523,8 +543,17 @@
         st.actual = A().datos();
         mensaje(`✔ Publicado (${resumen}). El equipo lo verá en el enlace en 1 a 10 minutos, cuando GitHub termine de actualizar la página.`);
         btn.textContent = 'Publicado ✔';
-      } catch (e) { mensaje(`No se pudo publicar: ${e.message}`); btn.disabled = false; btn.textContent = 'Publicar en GitHub'; }
+        actualizarPrevia(root); // ya no hay cambios pendientes: se oculta la barra de Guardar
+      } catch (e) { mensaje(`No se pudo publicar: ${e.message}`); btn.disabled = false; btn.textContent = '💾 Guardar y publicar'; }
     };
+    // Guardar: publica si hay token; si falta, lleva al campo del token
+    $$('[data-guardar]', root).forEach((b) => b.onclick = () => {
+      const pub = $('#imp-publicar', root), tok = $('#imp-token', root);
+      if (!st.resultado) { $('#imp-pubh', root).scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+      if (!tok.value.trim()) { mensaje('Para guardar, pega aquí tu token de GitHub (se recuerda en este navegador) y vuelve a tocar Guardar.'); tok.scrollIntoView({ behavior: 'smooth', block: 'center' }); tok.focus({ preventScroll: true }); return; }
+      $('#imp-pubh', root).scrollIntoView({ behavior: 'smooth', block: 'start' });
+      pub.click();
+    });
     const olvidar = $('#imp-olvidar', root);
     if (olvidar) olvidar.onclick = () => { A().olvidarToken(); rerender(); };
 

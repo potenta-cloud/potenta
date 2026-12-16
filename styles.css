@@ -383,6 +383,14 @@ span.down { color: var(--bad); font-weight: 600; }
 
 /* Importador de Excel */
 .imp-sec { margin-bottom: 16px; }
+.imp-barra { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 50; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: center;
+  width: min(760px, calc(100vw - 24px)); padding: 10px 14px; background: var(--surface); border: 1px solid var(--accent); border-left: 5px solid var(--brand); border-radius: 12px; box-shadow: var(--shadow); font-size: .92rem; }
+.imp-barra[hidden] { display: none; }
+.imp-barra.err { border-color: var(--bad); border-left-color: var(--bad); }
+.imp-barra.err [data-guardar] { display: none; }
+.imp-barra span { flex: 1; min-width: 180px; }
+#imp-barra:not([hidden]) + .imp-esp { height: 80px; }
+@media print { .imp-barra { display: none !important; } }
 .drop { display: block; border: 2px dashed var(--border); border-radius: 12px; padding: 22px 16px; text-align: center; cursor: pointer; color: var(--text); }
 .drop:hover, .drop.on { border-color: var(--accent); background: var(--accent-soft); }
 .drop b { color: var(--primary); }
