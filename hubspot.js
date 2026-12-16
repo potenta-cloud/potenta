@@ -29,7 +29,6 @@
   const prop = (r) => r.propietario || '(Sin propietario)';
   // Fecha en que dejó de estar abierto: la primera entre Pedido, Facturación y Perdido
   const salida = (r) => [r.fped, r.ffac, r.fper].filter(Boolean).sort()[0] || null;
-  const cierre = (r) => (r.etapa === 'W' ? r.fped : r.etapa === 'F' ? r.ffac || r.fped : r.etapa === 'L' ? r.fper : null) || null;
 
   // Pedido y Facturación se cuentan por separado: cada negocio cuenta en la etapa en la que está hoy
   const conv = (rows) => {
@@ -62,7 +61,12 @@
     return m;
   };
 
-  const f = { grupo: 'Todos', anio: null, meses: [], prop: '', coprop: '', etapa: '', orden: 'n', todosDet: false, umbral: 60 };
+  const f = { grupo: 'Todos', anio: null, meses: [], prop: '', coprop: '', etapa: '', orden: 'n', umbral: 60,
+    pest: 'resumen', filtAbierto: null, lEtapa: '', lBusca: '', lOrden: 'reciente', lMax: 100 };
+  // Color del distintivo de cada etapa
+  const CLS_ET = { W: 'info', F: 'ok', L: 'bad', S: 'warn' };
+  const badgeEt = (e) => `<span class="badge ${CLS_ET[e] || ''}">${esc(NOMBRE[e] || e)}</span>`;
+  const linkHs = (id) => `https://app.hubspot.com/contacts/${HS_PORTAL}/record/0-3/${encodeURIComponent(id)}`;
   let ultimos = null;
 
   function render(root) {
@@ -85,6 +89,7 @@
     }).join('');
 
     const anios = [...new Set(todos.map((r) => r.anio))].filter(Boolean).sort((a, b) => b - a);
+    const periodoTxtF = () => (f.anio === 'todos' ? 'Todos los años' : f.meses.length ? `${f.meses.map((m) => MESES[m - 1]).join(', ')} ${f.anio}` : `${f.anio} completo`);
     if (data !== ultimos) { ultimos = data; if (f.anio !== 'todos' && !anios.includes(f.anio)) { f.anio = null; f.meses = []; } }
     if (f.anio == null) f.anio = anios[0];
     const mesesDisp = f.anio === 'todos' ? [] : [...new Set(todos.filter((r) => r.anio === f.anio).map((r) => r.mes))].sort((a, b) => a - b);
@@ -174,16 +179,30 @@
     const estancados = abiertosHoy.map((r) => ({ r, d: dias(desdeDe(r), hoyIso) })).filter((x) => x.d != null && x.d > f.umbral).sort((a, b) => (b.r.valor || 0) - (a.r.valor || 0) || b.d - a.d);
     const vEst = estancados.reduce((x, e) => x + (e.r.valor || 0), 0);
 
-    // Detalle de cerrados (Pedido o Facturación) con sus fechas
-    const cerrados = sel.filter((r) => r.etapa === 'W' || r.etapa === 'F')
-      .sort((a, b) => String(cierre(b) || '').localeCompare(String(cierre(a) || '')) || b.valor - a.valor);
-    const LIM = 150;
-    const det = f.todosDet ? cerrados : cerrados.slice(0, LIM);
+
+    // Pedido y Facturación por grupo (Costa / Sierra): con el periodo y los filtros de asesor, sin el de etapa
+    const totGrupo = GRUPOS.map((g) => { const rs = base.filter((r) => grupoDe(r) === g); const c = conv(rs); return { g, n: rs.length, ...c }; }).filter((x) => x.n);
+    const totTodos = conv(base);
+    // Pestaña Negocios: lista con buscador y etapa actual
+    const busca = norm(f.lBusca);
+    const enLista = base.filter((r) => (!f.lEtapa || r.etapa === f.lEtapa)
+      && (!busca || norm([r.nombre, r.empresa, r.ofv, r.propietario, r.copropietario, r.cartera, r.tipo].join(' ')).includes(busca)));
+    const ORD_L = { reciente: (a, b) => String(b.creado).localeCompare(String(a.creado)) || b.valor - a.valor, antiguo: (a, b) => String(a.creado).localeCompare(String(b.creado)),
+      valor: (a, b) => (b.valor || 0) - (a.valor || 0) };
+    enLista.sort(ORD_L[f.lOrden] || ORD_L.reciente);
+    const cuentaEt = Object.fromEntries(ETAPAS.map(([e]) => [e, base.filter((r) => r.etapa === e).length]));
+    const conOfv = todos.some((r) => r.ofv != null);
+    const lista = enLista.slice(0, f.lMax);
+    // Pestañas
+    const PESTS = [['resumen', 'Resumen'], ['negocios', 'Negocios'], ['equipo', esAs && !['Líder', 'Asesor comercial'].includes(window.PotentaAuth.cargo()) ? 'Por asesor' : 'Equipo'], ['seguimiento', 'Seguimiento']];
+    if (!PESTS.some(([kk]) => kk === f.pest)) f.pest = 'resumen';
+    if (f.filtAbierto == null) f.filtAbierto = window.innerWidth > 640;
+    const filtTxt = [periodoTxtF(), f.grupo !== 'Todos' ? grupoNombre(f.grupo) : '', f.prop, f.coprop && `copropietario ${f.coprop}`, f.etapa && `pasaron por ${NOMBRE[f.etapa]}`].filter(Boolean).join(' · ');
 
     const chip = (attr, val, on, label = val, dis = false) => `<button class="chip ${on ? 'on' : ''}" data-${attr}="${esc(val)}" ${dis ? 'disabled' : ''}>${esc(label)}</button>`;
     const et = f.etapa ? NOMBRE[f.etapa] : '';
     const quienTxt = [f.grupo !== 'Todos' && `grupo <b>${esc(grupoNombre(f.grupo))}</b>`, f.prop && `asesor <b>${esc(f.prop)}</b>`, f.coprop && `copropietario <b>${esc(f.coprop)}</b>`].filter(Boolean).join(', ') || 'todos los asesores';
-    const periodoTxt = f.anio === 'todos' ? 'Todos los años' : f.meses.length ? `${f.meses.map((m) => MESES[m - 1]).join(', ')} ${f.anio}` : `${f.anio} completo`;
+    const periodoTxt = periodoTxtF();
     const act = data.generado ? new Date(data.generado).toLocaleString('es-EC', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : '';
     const leyenda = '<span class="sleg"><i class="s-ped"></i>Pedido <i class="s-fac"></i>Facturación <i class="s-per"></i>Perdido</span>';
     const ordenSel = `<select data-orden style="width:auto">${[['n', 'Ordenar por negocios'], ['ped', 'Ordenar por % Pedido'], ['fac', 'Ordenar por % Facturación'], ['vped', 'Ordenar por valor en Pedido'], ['vfac', 'Ordenar por valor facturado'], ['nombre', 'Ordenar por nombre']].map(([v, l]) => `<option value="${v}" ${f.orden === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
@@ -201,6 +220,11 @@
         <span class="muted head-actions" style="font-size:.85rem"><span class="no-print">Actualizado: ${esc(act)}</span> <button class="small-btn" id="h-pdf">⬇ Descargar PDF</button> <button class="small-btn" id="h-xls" title="Descargar todas las tablas de esta pantalla en Excel, con los filtros actuales">⬇ Excel</button></span></div>
       <p class="print-filtros"><b>Creados en:</b> ${esc(periodoTxt)} · <b>Grupo:</b> ${esc(grupoNombre(f.grupo))} · <b>Asesor:</b> ${esc(f.prop || 'Todos')} · <b>Copropietario:</b> ${esc(f.coprop || 'Todos')} · <b>Etapa:</b> ${esc(et || 'Todas')}</p>
 
+      <div class="c-fija no-print">
+      <div class="c-pest" role="tablist">${PESTS.map(([kk, l]) => `<button role="tab" class="c-pest-b ${f.pest === kk ? 'on' : ''}" data-pest="${kk}" aria-selected="${f.pest === kk}">${l}</button>`).join('')}</div>
+      <button class="c-pest-f small" hidden title="${esc(filtTxt)}">Filtros</button>
+      </div>
+      <details class="c-filt no-print" ${f.filtAbierto ? 'open' : ''}><summary><span class="c-filt-t">Filtros</span><span class="c-filt-r">${esc(filtTxt)}</span><span class="c-filt-x" aria-hidden="true"></span></summary>
       <div class="card filtros hs-filtros">
         <div class="frow"><span class="flabel">Grupo</span><div class="chips">${chip('grupo', 'Todos', f.grupo === 'Todos')}${GRUPOS.map((g) => chip('grupo', g, f.grupo === g, grupoNombre(g))).join('')}</div></div>
         <div class="frow"><span class="flabel">Asesor</span><select id="h-prop" style="max-width:320px"><option value="">Todos los asesores</option>${opcionesPorGrupo(props, f.prop)}</select></div>
@@ -212,6 +236,20 @@
           ${Array.from({ length: 12 }, (_, i) => i + 1).map((m) => chip('mes', m, f.meses.includes(m), MESES[m - 1], !mesesDisp.includes(m))).join('')}</div></div>
         <p class="muted" style="margin:6px 0 0;font-size:.8rem">El grupo de cada negocio es el de su asesor (propietario) en SAP. El año y los meses son los de creación del negocio en HubSpot.${esAs ? ' Ves los negocios donde eres propietario o copropietario' + (['Líder', 'Asesor comercial'].includes(window.PotentaAuth.cargo()) ? ' y los de tu equipo' : '') + '.' : ''}</p>
       </div>
+      </details>
+
+      <div data-p="resumen">
+      <div class="hs-grupos">${totGrupo.map((x) => `<button class="card hs-g" data-fgrupo="${esc(x.g)}" title="Ver solo ${esc(grupoNombre(x.g))}">
+          <div class="hs-g-t"><b>${esc(grupoNombre(x.g))}</b><span class="muted">${int(x.n)} negocios</span></div>
+          <div class="hs-g-f"><span><i class="s-ped"></i>Pedido</span><b>${money(x.vped)}</b><span class="muted">${int(x.ped)}</span></div>
+          <div class="hs-g-f"><span><i class="s-fac"></i>Facturación</span><b>${money(x.vfac)}</b><span class="muted">${int(x.fac)}</span></div>
+          <div class="hs-g-f hs-g-tot"><span>Total</span><b>${money(x.vped + x.vfac)}</b><span class="muted">${int(x.ped + x.fac)}</span></div>
+        </button>`).join('')}${totGrupo.length > 1 ? `<div class="card hs-g hs-g-all">
+          <div class="hs-g-t"><b>Todos</b><span class="muted">${int(totTodos.n)} negocios</span></div>
+          <div class="hs-g-f"><span><i class="s-ped"></i>Pedido</span><b>${money(totTodos.vped)}</b><span class="muted">${int(totTodos.ped)}</span></div>
+          <div class="hs-g-f"><span><i class="s-fac"></i>Facturación</span><b>${money(totTodos.vfac)}</b><span class="muted">${int(totTodos.fac)}</span></div>
+          <div class="hs-g-f hs-g-tot"><span>Total</span><b>${money(totTodos.vped + totTodos.vfac)}</b><span class="muted">${int(totTodos.ped + totTodos.fac)}</span></div>
+        </div>` : ''}</div>
 
       <p class="lead"><b>${esc(periodoTxt)}</b>, ${quienTxt}: ${f.etapa
         ? `<b>${int(hoyEn(sel))}</b> negocios están hoy en <b>${esc(et)}</b>. De los <b>${int(k.n)}</b> que pasaron por esa etapa, <b>${int(k.ped)}</b> están en Pedido (<b>${pct(k.pPed)}</b>) y <b>${int(k.fac)}</b> en Facturación (<b>${pct(k.pFac)}</b>).`
@@ -238,6 +276,29 @@
         </table></div>
         <p class="muted" style="margin:10px 0 0;font-size:.85rem"><b>Pedido → Facturación:</b> de ${int(llegaronPedido.length)} negocios que llegaron a Pedido, <b>${int(aFact)}</b> pasaron a Facturación (<b>${pct(div(aFact, llegaronPedido.length))}</b>).</p>
       </div>
+      </div>
+
+      <div class="card" data-p="negocios" style="margin-bottom:16px">
+        <div class="hs-ltool">
+          <input type="search" id="h-busca" placeholder="Buscar negocio, empresa, OFV o asesor…" value="${esc(f.lBusca)}" aria-label="Buscar">
+          <select id="h-lorden" style="width:auto" aria-label="Orden">${[['reciente', 'Más recientes'], ['antiguo', 'Más antiguos'], ['valor', 'Mayor valor']].map(([v, l]) => `<option value="${v}" ${f.lOrden === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+        </div>
+        <div class="chips hs-lchips">${chip('let', '', !f.lEtapa, `Todas · ${int(base.length)}`)}${ETAPAS.filter(([e]) => cuentaEt[e]).map(([e, n]) => chip('let', e, f.lEtapa === e, `${n} · ${int(cuentaEt[e])}`)).join('')}</div>
+        <p class="muted hs-lres">${int(enLista.length)} negocios · <b>${money(enLista.reduce((x, r) => x + (r.valor || 0), 0))}</b>${conOfv ? ` · ${int(enLista.filter((r) => r.ofv).length)} con OFV de SAP` : ''}. Toca un negocio para ver su detalle${conOfv ? ' y sus ofertas de venta' : ''}.</p>
+        <div class="table-wrap flat"><table class="c-resp hs-lista">
+          <thead><tr><th class="nosort">Negocio</th><th class="nosort">Creado</th><th class="nosort">Asesor</th><th class="nosort">Cartera</th><th class="nosort">Tipo</th><th class="nosort">Etapa</th>${conOfv ? '<th class="nosort">OFV SAP</th>' : ''}<th class="nosort num">Valor</th></tr></thead>
+          <tbody>${lista.map((r) => `<tr data-neg="${esc(r.id)}" tabindex="0">
+            <td><div class="hs-nom">${esc(r.nombre || `Negocio ${r.id}`)}</div>${r.empresa ? `<div class="muted hs-emp">${esc(r.empresa)}</div>` : ''}</td>
+            <td>${esc(fdia(r.creado))}</td>
+            <td>${esc(prop(r))}${r.copropietario ? `<div class="muted hs-emp">+ ${esc(r.copropietario)}</div>` : ''}</td>
+            <td>${esc(r.cartera || '—')}</td><td>${esc(r.tipo || '—')}</td><td>${badgeEt(r.etapa)}</td>
+            ${conOfv ? `<td class="hs-ofvs">${r.ofv ? esc(String(r.ofv).split(' ').join(', ')) : '<span class="muted">—</span>'}</td>` : ''}
+            <td class="num"><b>${money(r.valor)}</b></td></tr>`).join('') || `<tr><td colspan="8" class="empty">Ningún negocio con estos filtros.</td></tr>`}</tbody>
+        </table></div>
+        ${enLista.length > lista.length ? `<p class="no-print" style="margin:10px 0 0"><button class="small" id="h-lmas">Mostrar ${int(Math.min(200, enLista.length - lista.length))} más (de ${int(enLista.length)})</button></p>` : ''}
+      </div>
+
+      <div data-p="seguimiento">
 
       <div class="card" style="margin-bottom:16px">
         <h2>Pronóstico de pedidos con lo que hay abierto hoy</h2>
@@ -273,6 +334,9 @@
         </table></div>
       </div>
 
+      </div>
+
+      <div data-p="equipo">
       ${f.grupo === 'Todos' && !f.prop ? `<div class="card" style="margin-bottom:16px">
         <h2>Por grupo</h2>
         <p class="muted" style="margin-top:0;font-size:.85rem">Sobre ${sobreTxt}. Toca un grupo para filtrar.</p>
@@ -302,6 +366,9 @@
         </table></div>
       </div>
 
+      </div>
+
+      <div data-p="seguimiento">
       ${conFechas ? `<div class="card" style="margin-bottom:16px">
         <h2>Seguimiento mes a mes · ${esc(anioMes)}</h2>
         <p class="muted" style="margin-top:0;font-size:.85rem">Para ${quienTxt}. <b>Entraron</b>: negocios que pasaron a Seguimiento ese mes. <b>A Pedido / A Facturación / Perdidos</b>: de los que estuvieron en Seguimiento, cuántos cambiaron a esa etapa ese mes. <b>Abiertos al cierre del mes</b>: los que siguen sin pasar a Pedido, Facturación ni Perdido.</p>
@@ -317,25 +384,17 @@
         <p class="muted" style="margin:8px 0 0;font-size:.8rem">Un negocio que pasó por Pedido y luego a Facturación aparece en "A Pedido" el mes en que entró a Pedido y en "A Facturación" el mes en que se facturó.</p>
       </div>
 
-      <div class="card" style="margin-bottom:16px">
-        <h2>Detalle de negocios en Pedido y Facturación (${int(cerrados.length)})</h2>
-        <p class="muted" style="margin-top:0;font-size:.85rem">Creados en ${esc(periodoTxt)}, ${quienTxt}${f.etapa ? `, que pasaron por ${esc(et)}` : ''}. Con la fecha en que se crearon, entraron a Seguimiento y pasaron a Pedido o Facturación.</p>
-        <div class="table-wrap flat scroll print-full"><table>
-          <thead><tr><th class="nosort">Negocio</th><th class="nosort">Creado</th><th class="nosort">Entró a Seguimiento</th><th class="nosort">A Pedido</th><th class="nosort">A Facturación</th><th class="nosort">Etapa hoy</th><th class="nosort num">Días</th><th class="nosort">Asesor</th><th class="nosort">Copropietario</th><th class="nosort num">Valor</th></tr></thead>
-          <tbody>${det.map((r) => `<tr><td><a href="https://app.hubspot.com/contacts/${HS_PORTAL}/record/0-3/${encodeURIComponent(r.id)}" target="_blank" rel="noopener">${esc(r.nombre || `Negocio ${r.id}`)}</a></td>
-            <td>${esc(fdia(r.creado))}</td><td>${esc(fdia(r.fseg))}</td><td>${esc(fdia(r.fped))}</td><td>${esc(fdia(r.ffac))}</td>
-            <td><span class="badge ${r.etapa === 'F' ? 'ok' : 'info'}">${esc(NOMBRE[r.etapa])}</span></td><td class="num" title="Días desde que se creó hasta que pasó a Pedido o Facturación">${nd(dias(r.creado, cierre(r)))}</td>
-            <td>${esc(prop(r))}</td><td>${esc(coprop(r))}</td><td class="num">${money(r.valor)}</td></tr>`).join('') || '<tr><td colspan="10" class="empty">Ningún negocio en Pedido o Facturación con estos filtros.</td></tr>'}</tbody>
-        </table></div>
-        ${cerrados.length > LIM ? `<p style="margin:10px 0 0" class="no-print"><button class="small" id="h-mas">${f.todosDet ? `Mostrar solo los ${LIM} más recientes` : `Mostrar los ${int(cerrados.length)}`}</button></p>` : ''}
-      </div>` : `<div class="card" style="margin-bottom:16px"><p class="muted" style="margin:0">Para ver Seguimiento mes a mes y el detalle con fechas, actualiza el sincronizador.</p></div>`}`;
+      </div>` : `<div class="card" style="margin-bottom:16px"><p class="muted" style="margin:0">Para ver Seguimiento mes a mes, actualiza el sincronizador.</p></div>`}
+      </div>
+      <div class="hs-panel-fondo" hidden></div>
+      <aside class="hs-panel" hidden aria-label="Detalle del negocio"></aside>`;
 
     // Eventos
     const rerender = () => render(root);
     const arriba = () => root.scrollIntoView({ behavior: 'smooth' });
     $('#h-prop', root).onchange = (e) => { f.prop = e.target.value; f.coprop = ''; rerender(); };
     $('#h-coprop', root).onchange = (e) => { f.coprop = e.target.value; rerender(); };
-    $('#h-reset', root).onclick = () => { Object.assign(f, { grupo: 'Todos', meses: [], prop: '', coprop: '', etapa: '', todosDet: false }); rerender(); };
+    $('#h-reset', root).onclick = () => { Object.assign(f, { grupo: 'Todos', meses: [], prop: '', coprop: '', etapa: '', lEtapa: '', lBusca: '', lMax: 100 }); rerender(); };
     $$('[data-grupo]', root).forEach((b) => b.onclick = () => { f.grupo = b.dataset.grupo; f.prop = ''; f.coprop = ''; rerender(); });
     $$('[data-etapa]', root).forEach((b) => b.onclick = () => { f.etapa = b.dataset.etapa; rerender(); });
     $$('[data-umbral]', root).forEach((b) => b.onclick = () => { f.umbral = Number(b.dataset.umbral); rerender(); });
@@ -351,7 +410,41 @@
     $$('[data-fgrupo]', root).forEach((a) => a.onclick = (e) => { e.preventDefault(); f.grupo = a.dataset.fgrupo; f.prop = ''; f.coprop = ''; rerender(); arriba(); });
     $$('[data-fprop]', root).forEach((a) => a.onclick = (e) => { e.preventDefault(); f.prop = a.dataset.fprop; f.coprop = ''; rerender(); arriba(); });
     $$('[data-fcoprop]', root).forEach((a) => a.onclick = (e) => { e.preventDefault(); f.coprop = a.dataset.fcoprop; rerender(); arriba(); });
-    const mas = $('#h-mas', root); if (mas) mas.onclick = () => { f.todosDet = !f.todosDet; rerender(); };
+    // Pestañas (mismo estilo que Comercial) y botón Filtros cuando los filtros quedan fuera de la vista
+    const verPest = () => {
+      $$('[data-p]', root).forEach((el) => el.classList.toggle('c-oculta', el.dataset.p !== f.pest));
+      $$('.c-pest-b', root).forEach((b) => { const on = b.dataset.pest === f.pest; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+    };
+    verPest();
+    const tb = document.querySelector('.topbar'), fija = $('.c-fija', root), dF = $('.c-filt', root), bF = $('.c-pest-f', root);
+    if (tb && fija) fija.style.top = `${tb.offsetHeight}px`;
+    $$('.c-pest-b', root).forEach((b) => b.onclick = () => {
+      if (f.pest === b.dataset.pest) return;
+      f.pest = b.dataset.pest; verPest();
+      const cab = $('.page-head', root), y = cab ? cab.offsetTop + cab.offsetHeight - (tb ? tb.offsetHeight : 0) : 0;
+      if (window.scrollY > y) window.scrollTo({ top: y });
+    });
+    dF.addEventListener('toggle', () => { f.filtAbierto = dF.open; });
+    bF.onclick = () => { dF.open = true; window.scrollTo({ top: Math.max(0, dF.getBoundingClientRect().top + window.scrollY - (tb ? tb.offsetHeight : 0) - fija.offsetHeight - 8) }); };
+    if (window.__hFijaScroll) window.removeEventListener('scroll', window.__hFijaScroll);
+    window.__hFijaScroll = () => { if (!document.body.contains(dF)) { window.removeEventListener('scroll', window.__hFijaScroll); return; } bF.hidden = dF.getBoundingClientRect().bottom > fija.getBoundingClientRect().bottom; };
+    window.addEventListener('scroll', window.__hFijaScroll, { passive: true });
+    // En el celular las tablas se ven como tarjetas: cada celda lleva el nombre de su columna
+    $$('table.c-resp', root).forEach((t) => {
+      const ths = $$('thead th', t).map((h) => h.textContent.trim());
+      $$('tbody tr', t).forEach((tr) => { let i = 0; [...tr.children].forEach((td) => { if (i > 0 && ths[i] && td.colSpan === 1) td.dataset.l = ths[i]; i += td.colSpan || 1; }); });
+    });
+    // Lista de negocios
+    const busq = $('#h-busca', root);
+    let tBusca = null;
+    busq.oninput = () => { clearTimeout(tBusca); tBusca = setTimeout(() => { f.lBusca = busq.value; f.lMax = 100; const pos = busq.selectionStart; rerender(); const nb = $('#h-busca', root); nb.focus(); try { nb.setSelectionRange(pos, pos); } catch {} }, 250); };
+    $('#h-lorden', root).onchange = (e) => { f.lOrden = e.target.value; rerender(); };
+    $$('[data-let]', root).forEach((b) => b.onclick = () => { f.lEtapa = b.dataset.let; f.lMax = 100; rerender(); });
+    const lmas = $('#h-lmas', root); if (lmas) lmas.onclick = () => { f.lMax += 200; rerender(); };
+    $$('tr[data-neg]', root).forEach((tr) => {
+      tr.onclick = () => abrirNegocio(root, data, tr.dataset.neg);
+      tr.onkeydown = (e) => { if (e.key === 'Enter') abrirNegocio(root, data, tr.dataset.neg); };
+    });
     $('#h-xls', root).onclick = () => window.PotentaExcel.desdePantalla(root, `Gestion HubSpot Potenta - ${periodoTxt}`,
       [`Gestión HubSpot · descargado el ${new Date().toLocaleString('es-EC')}`, `Datos actualizados: ${act}`, (root.querySelector('.print-filtros') || {}).textContent || '']);
     $('#h-pdf', root).onclick = () => {
@@ -364,6 +457,70 @@
       setTimeout(() => window.print(), 50);
     };
   }
+
+  // ---------- Panel lateral con el detalle de un negocio y sus ofertas de venta (OFV) de SAP ----------
+  const usd2 = new Intl.NumberFormat('es-EC', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const money2 = (n) => usd2.format(Number(n) || 0);
+  const BASES = { IP: 'INSTRUPROCESOS S.A', ST: 'SENSORTECSA S.A' };
+  function cerrarNegocio(root) {
+    const p = $('.hs-panel', root), fo = $('.hs-panel-fondo', root);
+    if (!p || p.hidden) return;
+    p.hidden = true; fo.hidden = true; document.body.classList.remove('hs-bloqueo');
+    const vuelve = p.dataset.desde && $(`tr[data-neg="${CSS.escape(p.dataset.desde)}"]`, root);
+    if (vuelve) vuelve.focus({ preventScroll: true });
+  }
+  function abrirNegocio(root, data, id) {
+    const r = (data.negocios || []).find((x) => String(x.id) === String(id));
+    const p = $('.hs-panel', root), fo = $('.hs-panel-fondo', root);
+    if (!r || !p) return;
+    const lineas = (data.ofv || []).filter((l) => String(l.neg) === String(id));
+    const docs = [];
+    lineas.forEach((l) => { let d = docs.find((x) => String(x.doc) === String(l.doc)); if (!d) { d = { doc: l.doc, ls: [], ...l }; docs.push(d); } d.ls.push(l); });
+    const dato = (l, v, cls = '') => `<div class="hs-d ${cls}"><div class="hs-d-l">${l}</div><div class="hs-d-v">${v}</div></div>`;
+    const sinOfv = r.ofv ? `<p class="muted">OFV de SAP: <b>${esc(String(r.ofv).split(' ').join(', '))}</b>. El detalle de sus líneas llega con la próxima sincronización.</p>`
+      : '<p class="muted hs-vacio">Este negocio no tiene ofertas de venta de SAP unidas. Se unen cuando el «Código seguimiento» de la OFV es el nombre del negocio (o su código V/W/C/LL o EX).</p>';
+    p.dataset.desde = String(id);
+    p.innerHTML = `
+      <div class="hs-p-head">
+        <div class="hs-p-tit">
+          <div class="hs-p-tags"><span class="hs-tag">Detalle del negocio</span>${badgeEt(r.etapa)}</div>
+          <h2>${esc(r.nombre || `Negocio ${r.id}`)}</h2>
+          <div class="muted">${r.empresa ? `${esc(r.empresa)} · ` : ''}Creado el ${esc(fdia(r.creado))}</div>
+        </div>
+        <div class="hs-p-acc"><a class="small-btn" href="${linkHs(r.id)}" target="_blank" rel="noopener">HubSpot ↗</a><button class="icon hs-p-x" title="Cerrar" aria-label="Cerrar">✕</button></div>
+      </div>
+      <div class="hs-p-body">
+        <div class="hs-p-datos">
+          ${dato('Valor HubSpot', `<b>${money2(r.valor)}</b>`, 'big')}${dato('Propietario', esc(prop(r)))}${dato('Copropietario', esc(r.copropietario || '—'))}
+          ${dato('Tipo de negocio', esc(r.tipo || '—'))}${dato('Fecha de cierre', r.etapa === 'L' ? esc(fdia(r.cierre || r.fper)) : '<span class="muted">Solo en Perdido</span>')}${dato('Cartera', esc(r.cartera || '—'))}
+          ${dato('Entró a Seguimiento', esc(fdia(r.fseg)))}${dato('A Pedido', esc(fdia(r.fped)))}${dato('A Facturación', esc(fdia(r.ffac)))}
+        </div>
+        <h3 class="hs-p-h3">Ofertas de venta (SAP)</h3>
+        ${docs.length ? docs.map((d) => `<section class="hs-ofv">
+          <div class="hs-ofv-h">
+            <div><div><b>OFV #${esc(d.doc)}</b> ${d.base ? `<span class="hs-chip">${esc(BASES[d.base] || d.base)}</span>` : ''} <span class="hs-chip ${d.estado === 'Abierta' ? 'ab' : 'ce'}">${esc(d.estado || '—')}</span></div>
+              <div class="hs-ofv-sub">${esc(d.cliente)}${d.fecha ? ` · Fecha SAP: ${esc(fdia(d.fecha))}` : ''}</div></div>
+            <div class="hs-ofv-tot"><span>Total OFV</span><b>${money2(d.ls.reduce((x, l) => x + (Number(l.subtotal) || 0), 0))}</b></div>
+          </div>
+          <div class="hs-p-datos hs-ofv-d">
+            ${dato('Cartera / destino', esc([d.cartera, d.destino].filter(Boolean).join(' · ') || '—'))}${dato('Elaborado por', esc(d.elaboro || '—'))}${dato('Propietario CRM (SAP)', esc(d.propcrm || '—'))}
+            ${dato('Soporte técnico', esc(d.soporte || '—'))}${dato('Motivo pérdida (SAP)', esc(r.motivo || '—'))}
+          </div>
+          <div class="table-wrap flat"><table class="mini hs-ofv-t c-resp"><thead><tr><th class="nosort">Referencia</th><th class="nosort">Descripción</th><th class="nosort">Marca</th><th class="nosort num">Cant.</th><th class="nosort num">Subtotal</th></tr></thead>
+            <tbody>${d.ls.map((l) => `<tr><td class="hs-ref">${esc(l.ref)}</td><td>${esc(l.desc)}</td><td>${esc(l.marca || '—')}</td><td class="num">${int(l.cant)}</td><td class="num"><b>${money2(l.subtotal)}</b></td></tr>`).join('')}</tbody></table></div>
+        </section>`).join('') : sinOfv}
+        <h3 class="hs-p-h3">Última nota (HubSpot)</h3>
+        <div class="hs-nota">${r.nota ? esc(r.nota).replace(/\n/g, '<br>') : '<span class="muted">Sin notas registradas.</span>'}</div>
+      </div>`;
+    // En el celular las líneas de la OFV se ven como tarjetas
+    $$('table.c-resp', p).forEach((t) => { const ths = $$('thead th', t).map((h) => h.textContent.trim()); $$('tbody tr', t).forEach((tr) => [...tr.children].forEach((td, i) => { if (i > 0) td.dataset.l = ths[i]; })); });
+    p.hidden = false; fo.hidden = false; p.scrollTop = 0;
+    document.body.classList.add('hs-bloqueo');
+    $('.hs-p-x', p).onclick = () => cerrarNegocio(root);
+    fo.onclick = () => cerrarNegocio(root);
+    $('.hs-p-x', p).focus({ preventScroll: true });
+  }
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { const p = document.querySelector('.hs-panel:not([hidden])'); if (p) cerrarNegocio(p.parentElement); } });
 
   window.renderHubspot = (root) => render(root);
   // Resumen para las alertas del dashboard comercial: abiertos hoy, pedidos esperados y estancados (+60 días)
