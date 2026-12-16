@@ -42,7 +42,12 @@
     metasCartera: ['cartera', 'meta'],
     // Negocios de HubSpot: etapa actual y etapas por las que pasó (letras, ver hubspot.js)
     // fseg/fped/ffac/fper: fecha en que entró a Seguimiento, Pedido, Facturación y Cierre perdido
-    negocios: ['id', 'creado', 'anio', 'mes', 'etapa', 'paso', 'valor', 'propietario', 'copropietario', 'nombre', 'fseg', 'fped', 'ffac', 'fper'],
+    // empresa (asociada en HubSpot o cliente de la OFV), tipo de negocio, fecha de cierre, cartera, OFV de SAP (números separados
+    // por espacio), última nota, motivo de pérdida y empresa de SAP (ST / IP)
+    negocios: ['id', 'creado', 'anio', 'mes', 'etapa', 'paso', 'valor', 'propietario', 'copropietario', 'nombre', 'fseg', 'fped', 'ffac', 'fper',
+      'empresa', 'tipo', 'cierre', 'cartera', 'ofv', 'nota', 'motivo', 'base'],
+    // Líneas de las ofertas de venta (OFV) de SAP unidas a un negocio de HubSpot (neg = id del negocio)
+    ofv: ['neg', 'doc', 'base', 'fecha', 'estado', 'cliente', 'cartera', 'destino', 'elaboro', 'propcrm', 'soporte', 'ref', 'desc', 'marca', 'cant', 'subtotal'],
     // Artículos por cliente (Excel "Subir archivo de empresas" en Clientes): cantidad total comprada de cada artículo
     articulos: ['proceso', 'empresa', 'cliente', 'codigo', 'descripcion', 'cantidad', 'categoria', 'codsein'],
     // Catálogo por empresa (PDF de SAP cargado en Clientes): CODSEIN, sección (familia / subfamilia) y ruta de su foto
@@ -317,12 +322,15 @@
       const nombreEn = (n) => { const k = normNombre(n); if (!k) return false; if (ver.has(k)) return true;
         const w = palabras(k); return w.length > 1 && verW.some((v) => w.every((x) => v.includes(x)) || v.every((x) => w.includes(x))); };
       const suyoN = (r) => ves.includes('hubspot') && (nombreEn(r.propietario) || nombreEn(r.copropietario));
+      // Líneas de OFV: solo las de los negocios que ve
+      const negIds = new Set((d.negocios || []).filter(suyoN).map((r) => String(r.id)));
+      const suyoO = (r) => negIds.has(String(r.neg));
       cajas[pid] = await cifrarJSON({
         generado, corte, cuentas: [c], tareasToken: tt,
         tareas: ts.filter((t) => normUsuario(t.responsable) === normUsuario(usuario)),
         // Artículos por cliente: completos para quien ve Clientes (todos ven todo), nada para Solo Marketing
         ...Object.fromEntries(Object.entries(COLS).map(([n, cols]) => [n, columnar(n === 'equipo' ? equipoDe(d) : ['articulos', 'catalogo', 'ventasCli', 'stock'].includes(n) ? (ves.includes('clientes') ? d[n] || [] : [])
-          : (d[n] || []).filter(n === 'negocios' ? suyoN : suyo), cols)])),
+          : (d[n] || []).filter(n === 'negocios' ? suyoN : n === 'ofv' ? suyoO : suyo), cols)])),
       }, fromB64(llave));
     }
     const nuevo = { v: 2, cifrado: 'AES-256-GCM', kdf: 'PBKDF2-SHA256', usuarios, ...general, porciones: cajas };
