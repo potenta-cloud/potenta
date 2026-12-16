@@ -309,7 +309,8 @@ tr.c-cero td { padding-top: 2px !important; font-size: .8rem; }
 .c-filt[open] .c-filt-x { transform: rotate(-135deg); margin-top: 4px; }
 .c-filt[open] > summary { border-radius: 10px 10px 0 0; border-bottom-color: transparent; }
 .c-filt > .filtros { margin: 0; border-top-left-radius: 0; border-top-right-radius: 0; max-height: 60vh; overflow-y: auto; }
-@media screen { .c-oculta { display: none !important; } }
+/* Pestañas: solo se ve (y se imprime) la pestaña abierta */
+.c-oculta { display: none !important; }
 @media (max-width: 640px) { .c-pest-b { padding: 8px 10px; } }
 /* Comercial: avisos y avance del mes día a día */
 .c-alertas .alertas li { display: flex; gap: 8px; align-items: baseline; }
@@ -443,7 +444,7 @@ body.hs-bloqueo { overflow: hidden; }
   .hs-ofv-tot { text-align: left; }
   .hs-nom { max-width: none; }
 }
-@media print { .hs-panel, .hs-panel-fondo { display: none !important; } .hs-g { break-inside: avoid; } }
+@media print { .hs-panel, .hs-panel-fondo, .hs-ltool, .hs-lchips { display: none !important; } .hs-g { break-inside: avoid; } .hs-lista tr { break-inside: avoid; } }
 
 .card.promo { border-left: 4px solid var(--brand); }
 

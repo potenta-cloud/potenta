@@ -14,7 +14,6 @@
   const HS_PORTAL = 39700293;
   const fdia = (s) => (s ? `${Number(s.slice(8, 10))} ${MESES[Number(s.slice(5, 7)) - 1]} ${s.slice(0, 4)}` : '—');
   const dias = (a, b) => (a && b ? Math.max(0, Math.round((Date.parse(b) - Date.parse(a)) / 864e5)) : null);
-  const nd = (n) => (n == null ? '—' : `${int(n)} d`);
   const norm = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 
   // Etapas del pipeline (la letra es la que guarda el sincronizador en "etapa" y "paso")
@@ -27,8 +26,6 @@
   const SIN = '(Sin copropietario)';
   const coprop = (r) => r.copropietario || SIN;
   const prop = (r) => r.propietario || '(Sin propietario)';
-  // Fecha en que dejó de estar abierto: la primera entre Pedido, Facturación y Perdido
-  const salida = (r) => [r.fped, r.ffac, r.fper].filter(Boolean).sort()[0] || null;
 
   // Pedido y Facturación se cuentan por separado: cada negocio cuenta en la etapa en la que está hoy
   const conv = (rows) => {
@@ -61,7 +58,7 @@
     return m;
   };
 
-  const f = { grupo: 'Todos', anio: null, meses: [], prop: '', coprop: '', etapa: '', orden: 'n', umbral: 60,
+  const f = { grupo: 'Todos', anio: null, meses: [], prop: '', coprop: '', etapa: '', orden: 'n',
     pest: 'resumen', filtAbierto: null, lEtapa: '', lBusca: '', lOrden: 'reciente', lMax: 100 };
   // Color del distintivo de cada etapa
   const CLS_ET = { W: 'info', F: 'ok', L: 'bad', S: 'warn' };
@@ -145,41 +142,6 @@
       { g: SIN, xs: porCoprop.filter((r) => r.nombre === SIN) }]
       .filter((b) => b.xs.length).map((b) => { const rs = b.xs.flatMap((r) => r.rs); return { ...b, hoy: hoyEn(rs), ...conv(rs) }; });
 
-    // Seguimiento mes a mes (año elegido): entradas a Seguimiento y salidas a Pedido / Facturación / Perdido
-    const anioMes = f.anio === 'todos' ? anios[0] : f.anio;
-    const enSeg = sinPeriodo.filter((r) => paso(r, 'S') && r.fseg);
-    const hoyIso = new Date().toISOString().slice(0, 10);
-    const ultimoMes = String(anioMes) === hoyIso.slice(0, 4) ? Number(hoyIso.slice(5, 7)) : 12;
-    const abiertosAl = (fin) => enSeg.filter((r) => r.fseg <= fin && !(salida(r) && salida(r) <= fin)).length;
-    const inicio = abiertosAl(`${anioMes - 1}-12-31`);
-    const mesAMes = Array.from({ length: ultimoMes }, (_, i) => {
-      const mm = `${anioMes}-${String(i + 1).padStart(2, '0')}`, fin = `${mm}-31`;
-      const en = (d) => d && d.slice(0, 7) === mm;
-      return { mes: i + 1, entran: enSeg.filter((r) => en(r.fseg)).length, ped: enSeg.filter((r) => en(r.fped)).length,
-        fac: enSeg.filter((r) => en(r.ffac)).length, per: enSeg.filter((r) => en(r.fper)).length, abiertos: abiertosAl(fin) };
-    });
-    const conFechas = todos.some((r) => r.nombre != null);
-
-    // Pronóstico: negocios abiertos hoy × tasa histórica de su etapa (de los que ya se definieron, cuántos llegaron a Pedido)
-    // Los abiertos no dependen del año de creación: se usan grupo, asesor y copropietario.
-    const tasas = tasasPara(sinPeriodo, todos);
-    const abiertosHoy = sinPeriodo.filter((r) => ABIERTAS.includes(r.etapa));
-    const esperado = (r) => (r.valor || 0) * (tasas[r.etapa].t || 0);
-    const pron = ABIERTAS.map((e) => { const rs = abiertosHoy.filter((r) => r.etapa === e); return { e, t: tasas[e].t, n: rs.length, v: rs.reduce((x, r) => x + (r.valor || 0), 0), esp: rs.reduce((x, r) => x + esperado(r), 0) }; });
-    const pronTot = { n: abiertosHoy.length, v: pron.reduce((x, r) => x + r.v, 0), esp: pron.reduce((x, r) => x + r.esp, 0) };
-    // Ciclo de venta: días desde que se creó hasta que pasó a Pedido (o Facturación)
-    const ciclo = (rows) => { const ds = rows.filter(ganado).map((r) => dias(r.creado, r.fped || r.ffac)).filter((d) => d != null).sort((a, b) => a - b);
-      return ds.length ? { prom: ds.reduce((x, d) => x + d, 0) / ds.length, med: ds[Math.floor(ds.length / 2)], n: ds.length } : null; };
-    const cicloSel = ciclo(base);
-    const pronAs = [...new Set(abiertosHoy.map(prop))].map((nombre) => { const rs = abiertosHoy.filter((r) => prop(r) === nombre);
-      return { nombre, g: grupoDe(rs[0]), n: rs.length, v: rs.reduce((x, r) => x + (r.valor || 0), 0), esp: rs.reduce((x, r) => x + esperado(r), 0), ciclo: ciclo(sinPeriodo.filter((r) => prop(r) === nombre)) }; })
-      .sort((a, b) => b.esp - a.esp);
-    const bloquesPron = GRUPOS.map((g) => { const xs = pronAs.filter((r) => r.g === g); return { g, xs, n: xs.reduce((x, r) => x + r.n, 0), v: xs.reduce((x, r) => x + r.v, 0), esp: xs.reduce((x, r) => x + r.esp, 0) }; }).filter((b) => b.xs.length);
-    // Estancados: abiertos sin avanzar más días que el umbral (desde que entraron a Seguimiento, o desde que se crearon)
-    const estancados = abiertosHoy.map((r) => ({ r, d: dias(desdeDe(r), hoyIso) })).filter((x) => x.d != null && x.d > f.umbral).sort((a, b) => (b.r.valor || 0) - (a.r.valor || 0) || b.d - a.d);
-    const vEst = estancados.reduce((x, e) => x + (e.r.valor || 0), 0);
-
-
     // Pedido y Facturación por grupo (Costa / Sierra): con el periodo y los filtros de asesor, sin el de etapa
     const totGrupo = GRUPOS.map((g) => { const rs = base.filter((r) => grupoDe(r) === g); const c = conv(rs); return { g, n: rs.length, ...c }; }).filter((x) => x.n);
     const totTodos = conv(base);
@@ -194,7 +156,7 @@
     const conOfv = todos.some((r) => r.ofv != null);
     const lista = enLista.slice(0, f.lMax);
     // Pestañas
-    const PESTS = [['resumen', 'Resumen'], ['negocios', 'Negocios'], ['equipo', esAs && !['Líder', 'Asesor comercial'].includes(window.PotentaAuth.cargo()) ? 'Por asesor' : 'Equipo'], ['seguimiento', 'Seguimiento']];
+    const PESTS = [['resumen', 'Resumen'], ['negocios', 'Negocios'], ['equipo', esAs && !['Líder', 'Asesor comercial'].includes(window.PotentaAuth.cargo()) ? 'Por asesor' : 'Equipo']];
     if (!PESTS.some(([kk]) => kk === f.pest)) f.pest = 'resumen';
     if (f.filtAbierto == null) f.filtAbierto = window.innerWidth > 640;
     const filtTxt = [periodoTxtF(), f.grupo !== 'Todos' ? grupoNombre(f.grupo) : '', f.prop, f.coprop && `copropietario ${f.coprop}`, f.etapa && `pasaron por ${NOMBRE[f.etapa]}`].filter(Boolean).join(' · ');
@@ -218,7 +180,7 @@
       </div>
       <div class="page-head"><h1>${esAs ? 'Mis negocios HubSpot' : 'Gestión HubSpot'}</h1>
         <span class="muted head-actions" style="font-size:.85rem"><span class="no-print">Actualizado: ${esc(act)}</span> <button class="small-btn" id="h-pdf">⬇ Descargar PDF</button> <button class="small-btn" id="h-xls" title="Descargar todas las tablas de esta pantalla en Excel, con los filtros actuales">⬇ Excel</button></span></div>
-      <p class="print-filtros"><b>Creados en:</b> ${esc(periodoTxt)} · <b>Grupo:</b> ${esc(grupoNombre(f.grupo))} · <b>Asesor:</b> ${esc(f.prop || 'Todos')} · <b>Copropietario:</b> ${esc(f.coprop || 'Todos')} · <b>Etapa:</b> ${esc(et || 'Todas')}</p>
+      <p class="print-filtros"><span class="print-pest"></span><b>Creados en:</b> ${esc(periodoTxt)} · <b>Grupo:</b> ${esc(grupoNombre(f.grupo))} · <b>Asesor:</b> ${esc(f.prop || 'Todos')} · <b>Copropietario:</b> ${esc(f.coprop || 'Todos')} · <b>Etapa:</b> ${esc(et || 'Todas')}</p>
 
       <div class="c-fija no-print">
       <div class="c-pest" role="tablist">${PESTS.map(([kk, l]) => `<button role="tab" class="c-pest-b ${f.pest === kk ? 'on' : ''}" data-pest="${kk}" aria-selected="${f.pest === kk}">${l}</button>`).join('')}</div>
@@ -298,44 +260,6 @@
         ${enLista.length > lista.length ? `<p class="no-print" style="margin:10px 0 0"><button class="small" id="h-lmas">Mostrar ${int(Math.min(200, enLista.length - lista.length))} más (de ${int(enLista.length)})</button></p>` : ''}
       </div>
 
-      <div data-p="seguimiento">
-
-      <div class="card" style="margin-bottom:16px">
-        <h2>Pronóstico de pedidos con lo que hay abierto hoy</h2>
-        <p class="muted" style="margin-top:0;font-size:.85rem">Para ${quienTxt}, sin importar cuándo se crearon. <b>Tasa histórica</b>: de los negocios que pasaron por esa etapa y ya se definieron, cuántos llegaron a Pedido (los perdidos cuentan en contra; los que siguen abiertos no cuentan). <b>Valor esperado</b> = valor abierto × tasa. Es una estimación: sirve para comparar con la meta y ver dónde está la plata, no es un compromiso.</p>
-        <div class="kpis" style="margin-bottom:12px">
-          <div class="kpi tile"><div class="label">Abiertos hoy</div><div class="value" style="font-size:1.25rem">${int(pronTot.n)}</div><div class="sub">${money(pronTot.v)} en juego</div></div>
-          <div class="kpi tile"><div class="label">Pedidos esperados</div><div class="value" style="font-size:1.25rem">${money(pronTot.esp)}</div><div class="sub">${pct(div(pronTot.esp, pronTot.v))} del valor abierto</div></div>
-          <div class="kpi tile"><div class="label">Ciclo de venta</div><div class="value" style="font-size:1.25rem">${cicloSel ? `${int(cicloSel.prom)} días` : '—'}</div><div class="sub">${cicloSel ? `promedio de creado a Pedido · mediana ${int(cicloSel.med)} d · ${int(cicloSel.n)} negocios creados en ${esc(periodoTxt)}` : 'sin negocios ganados en el periodo'}</div></div>
-          <div class="kpi tile"><div class="label">Estancados (+${f.umbral} días)</div><div class="value" style="font-size:1.25rem">${int(estancados.length)}</div><div class="sub">${money(vEst)} · ${pct(div(vEst, pronTot.v))} del valor abierto</div></div>
-        </div>
-        <div class="table-wrap flat"><table>
-          <thead><tr><th class="nosort">Etapa</th><th class="nosort num">Abiertos hoy</th><th class="nosort num">Valor abierto</th><th class="nosort num">Tasa histórica a Pedido</th><th class="nosort num">Valor esperado</th></tr></thead>
-          <tbody>${pron.map((x) => `<tr><td><b>${esc(NOMBRE[x.e])}</b></td><td class="num">${int(x.n)}</td><td class="num">${money(x.v)}</td>
-            <td class="num" title="Negocios que pasaron por esta etapa y ya se definieron (Pedido, Facturación o perdido)">${x.t == null ? '<span class="muted">sin historial</span>' : `<b>${pct(x.t * 100)}</b> <span class="muted" style="font-size:.8rem">de ${int(tasas[x.e].n)}${tasas[x.e].gen ? ', toda la empresa' : ''}</span>`}</td><td class="num"><b>${money(x.esp)}</b></td></tr>`).join('')}
-            <tr class="grupo-row"><td><b>Total</b></td><td class="num"><b>${int(pronTot.n)}</b></td><td class="num"><b>${money(pronTot.v)}</b></td><td class="num">${pct(div(pronTot.esp, pronTot.v))}</td><td class="num"><b>${money(pronTot.esp)}</b></td></tr></tbody>
-        </table></div>
-        ${!f.prop && pronAs.length > 1 ? `<h3 style="margin:16px 0 8px;font-size:1rem">Por asesor</h3>
-        <div class="table-wrap flat scroll"><table>
-          <thead><tr><th class="nosort">Asesor</th><th class="nosort num">Abiertos hoy</th><th class="nosort num">Valor abierto</th><th class="nosort num">Valor esperado</th><th class="nosort num">Ciclo de venta</th></tr></thead>
-          <tbody>${bloquesPron.map((b) => `<tr class="grupo-row"><td><b>${esc(grupoNombre(b.g))}</b></td><td class="num">${int(b.n)}</td><td class="num">${money(b.v)}</td><td class="num"><b>${money(b.esp)}</b></td><td></td></tr>`
-            + b.xs.map((r) => `<tr><td style="padding-left:22px"><a href="#hubspot" data-fprop="${esc(r.nombre)}"><b>${esc(r.nombre)}</b></a></td><td class="num">${int(r.n)}</td><td class="num">${money(r.v)}</td><td class="num">${money(r.esp)}</td><td class="num" title="Promedio de días de creado a Pedido, todos sus negocios ganados">${r.ciclo ? `${int(r.ciclo.prom)} d <span class="muted">(${int(r.ciclo.n)})</span>` : '—'}</td></tr>`).join('')).join('')}</tbody>
-        </table></div>` : ''}
-      </div>
-
-      <div class="card" style="margin-bottom:16px">
-        <div class="card-head"><h2>Negocios estancados (${int(estancados.length)})</h2><div class="chips">${[30, 60, 90, 180].map((u) => chip('umbral', u, f.umbral === u, `+${u} días`)).join('')}</div></div>
-        <p class="muted" style="margin-top:0;font-size:.85rem">Negocios abiertos de ${quienTxt} que llevan más de <b>${f.umbral} días</b> sin avanzar: en Seguimiento se cuenta desde que entraron a Seguimiento; en las demás etapas, desde que se crearon. Ordenados por valor. Es la lista para revisar con cada asesor: avanzar, reactivar o dar por perdido.</p>
-        <div class="table-wrap flat scroll print-full"><table>
-          <thead><tr><th class="nosort">Negocio</th><th class="nosort">Etapa</th><th class="nosort num">Días</th><th class="nosort">Creado</th><th class="nosort">Asesor</th><th class="nosort">Copropietario</th><th class="nosort num">Valor</th></tr></thead>
-          <tbody>${estancados.map(({ r, d }) => `<tr><td><a href="https://app.hubspot.com/contacts/${HS_PORTAL}/record/0-3/${encodeURIComponent(r.id)}" target="_blank" rel="noopener">${esc(r.nombre || `Negocio ${r.id}`)}</a></td>
-            <td>${esc(NOMBRE[r.etapa])}</td><td class="num"><span class="badge ${d > 180 ? 'bad' : d > 90 ? 'warn' : 'info'}">${int(d)} d</span></td><td>${esc(fdia(r.creado))}</td>
-            <td>${esc(prop(r))}</td><td>${esc(coprop(r))}</td><td class="num">${money(r.valor)}</td></tr>`).join('') || `<tr><td colspan="7" class="empty">Ningún negocio abierto lleva más de ${f.umbral} días sin avanzar.</td></tr>`}</tbody>
-        </table></div>
-      </div>
-
-      </div>
-
       <div data-p="equipo">
       ${f.grupo === 'Todos' && !f.prop ? `<div class="card" style="margin-bottom:16px">
         <h2>Por grupo</h2>
@@ -368,24 +292,6 @@
 
       </div>
 
-      <div data-p="seguimiento">
-      ${conFechas ? `<div class="card" style="margin-bottom:16px">
-        <h2>Seguimiento mes a mes · ${esc(anioMes)}</h2>
-        <p class="muted" style="margin-top:0;font-size:.85rem">Para ${quienTxt}. <b>Entraron</b>: negocios que pasaron a Seguimiento ese mes. <b>A Pedido / A Facturación / Perdidos</b>: de los que estuvieron en Seguimiento, cuántos cambiaron a esa etapa ese mes. <b>Abiertos al cierre del mes</b>: los que siguen sin pasar a Pedido, Facturación ni Perdido.</p>
-        <div class="table-wrap flat scroll"><table>
-          <thead><tr><th class="nosort">Mes</th><th class="nosort num">Abiertos al inicio</th><th class="nosort num">Entraron</th><th class="nosort num">A Pedido</th><th class="nosort num">A Facturación</th><th class="nosort num">Perdidos</th><th class="nosort num">Abiertos al cierre del mes</th></tr></thead>
-          <tbody>${mesAMes.map((x, i) => `<tr><td><b>${MESES_L[x.mes - 1]}</b></td><td class="num muted">${int(i ? mesAMes[i - 1].abiertos : inicio)}</td><td class="num"><b>+${int(x.entran)}</b></td>
-            <td class="num">${int(x.ped)}</td><td class="num">${int(x.fac)}</td><td class="num muted">${int(x.per)}</td><td class="num"><b>${int(x.abiertos)}</b></td></tr>`).join('')}
-            <tr><td><b>Total ${esc(anioMes)}</b></td><td class="num muted">${int(inicio)}</td><td class="num"><b>+${int(mesAMes.reduce((s, x) => s + x.entran, 0))}</b></td>
-            <td class="num"><b>${int(mesAMes.reduce((s, x) => s + x.ped, 0))}</b></td><td class="num"><b>${int(mesAMes.reduce((s, x) => s + x.fac, 0))}</b></td>
-            <td class="num muted">${int(mesAMes.reduce((s, x) => s + x.per, 0))}</td><td class="num"><b>${int(mesAMes.length ? mesAMes[mesAMes.length - 1].abiertos : inicio)}</b></td></tr>
-          </tbody>
-        </table></div>
-        <p class="muted" style="margin:8px 0 0;font-size:.8rem">Un negocio que pasó por Pedido y luego a Facturación aparece en "A Pedido" el mes en que entró a Pedido y en "A Facturación" el mes en que se facturó.</p>
-      </div>
-
-      </div>` : `<div class="card" style="margin-bottom:16px"><p class="muted" style="margin:0">Para ver Seguimiento mes a mes, actualiza el sincronizador.</p></div>`}
-      </div>
       <div class="hs-panel-fondo" hidden></div>
       <aside class="hs-panel" hidden aria-label="Detalle del negocio"></aside>`;
 
@@ -397,7 +303,6 @@
     $('#h-reset', root).onclick = () => { Object.assign(f, { grupo: 'Todos', meses: [], prop: '', coprop: '', etapa: '', lEtapa: '', lBusca: '', lMax: 100 }); rerender(); };
     $$('[data-grupo]', root).forEach((b) => b.onclick = () => { f.grupo = b.dataset.grupo; f.prop = ''; f.coprop = ''; rerender(); });
     $$('[data-etapa]', root).forEach((b) => b.onclick = () => { f.etapa = b.dataset.etapa; rerender(); });
-    $$('[data-umbral]', root).forEach((b) => b.onclick = () => { f.umbral = Number(b.dataset.umbral); rerender(); });
     $$('[data-anio]', root).forEach((b) => b.onclick = () => { f.anio = b.dataset.anio === 'todos' ? 'todos' : Number(b.dataset.anio); f.meses = []; rerender(); });
     $$('[data-mes]', root).forEach((b) => b.onclick = () => {
       if (b.dataset.mes === 'todo') f.meses = [];
@@ -451,7 +356,10 @@
       // Igual que el dashboard comercial: tema claro y nombre de archivo con el periodo
       const html = document.documentElement, tema = html.getAttribute('data-theme'), titulo = document.title;
       html.setAttribute('data-theme', 'light');
-      document.title = `Gestion HubSpot Potenta - ${periodoTxt}`;
+      // Solo se imprime la pestaña abierta: su nombre va en el encabezado y en el nombre del archivo
+      const pest = ($('.c-pest-b.on', root) || {}).textContent || '';
+      $('.print-pest', root).innerHTML = pest ? `<b>Sección:</b> ${esc(pest)} · ` : '';
+      document.title = `Gestion HubSpot Potenta - ${pest ? `${pest} - ` : ''}${periodoTxt}`.replace(/[\\/:*?"<>|]/g, '-');
       const fin = () => { if (tema == null) html.removeAttribute('data-theme'); else html.setAttribute('data-theme', tema); document.title = titulo; window.removeEventListener('afterprint', fin); };
       window.addEventListener('afterprint', fin);
       setTimeout(() => window.print(), 50);

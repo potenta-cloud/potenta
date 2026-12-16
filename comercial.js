@@ -317,7 +317,7 @@
       <div class="page-head"><h1>${asesor ? `Mis ventas · ${esc(window.PotentaAuth.sesion().asesor)}` : deEquipo ? `Mi equipo · ${esc(cargo === 'Líder' ? 'Líder comercial' : `Asesor comercial ${yo.proceso}`)}` : 'Dashboard comercial'}</h1>
         <span class="muted head-actions" style="font-size:.85rem"><span class="no-print">Datos SAP hasta el ${esc(corte)}</span> <button class="small-btn" id="c-pdf" title="Descargar este informe en PDF con los filtros actuales">⬇ Descargar PDF</button> <button class="small-btn" id="c-xls" title="Descargar todas las tablas de esta pantalla en Excel, con los filtros actuales">⬇ Excel</button>${window.PotentaAuth.esAdmin() ? '<a class="small-btn" href="#importar" title="Subir un Excel nuevo de SAP">⬆ Actualizar desde Excel</a>' : ''}</span>
       </div>
-      <p class="print-filtros"><b>Periodo:</b> ${esc(periodoTxt)} · <b>Región:</b> ${esc(f.region === 'Sin asignar' ? 'Sin región' : f.region)} · <b>Proceso:</b> ${esc(f.proceso)} · <b>Asesor:</b> ${esc(f.asesor || 'Todos')}</p>
+      <p class="print-filtros"><span class="print-pest"></span><b>Periodo:</b> ${esc(periodoTxt)} · <b>Región:</b> ${esc(f.region === 'Sin asignar' ? 'Sin región' : f.region)} · <b>Proceso:</b> ${esc(f.proceso)} · <b>Asesor:</b> ${esc(f.asesor || 'Todos')}</p>
 
       <div class="c-fija no-print">
       <div class="c-pest" role="tablist">${PESTS.map(([k, l]) => `<button role="tab" class="c-pest-b ${f.pest === k ? 'on' : ''}" data-pest="${k}" aria-selected="${f.pest === k}">${l}</button>`).join('')}</div>
@@ -574,9 +574,12 @@
   // Se fuerza el tema claro y se pone un nombre de archivo con el periodo.
   function descargarPDF() {
     const html = document.documentElement, tema = html.getAttribute('data-theme'), titulo = document.title;
-    const per = (document.querySelector('.print-filtros') || {}).textContent || '';
+    // Solo se imprime la pestaña abierta: su nombre va en el encabezado y en el nombre del archivo
+    const pest = (document.querySelector('.c-pest-b.on') || {}).textContent || '', pp = document.querySelector('.print-pest');
+    if (pp) pp.innerHTML = pest ? `<b>Sección:</b> ${esc(pest)} · ` : '';
+    const per = ((document.querySelector('.print-filtros') || {}).textContent || '').split('Periodo:')[1] || '';
     html.setAttribute('data-theme', 'light');
-    document.title = `Informe comercial Potenta - ${per.replace(/^Periodo:\s*/, '').split(' · ')[0]}`.replace(/[\\/:*?"<>|]/g, '-');
+    document.title = `Informe comercial Potenta - ${pest ? `${pest} - ` : ''}${per.trim().split(' · ')[0]}`.replace(/[\\/:*?"<>|]/g, '-');
     const fin = () => {
       if (tema == null) html.removeAttribute('data-theme'); else html.setAttribute('data-theme', tema);
       document.title = titulo;
