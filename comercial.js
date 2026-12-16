@@ -135,8 +135,13 @@
     if (regionPorCartera) porRegion.forEach((r) => { r.me = metaCarteras(REG_CART[r.g] || []) * nM; r.p = r.me > 0 ? (r.fa / r.me) * 100 : null; r.pp = r.me > 0 ? (r.py / r.me) * 100 : null; });
 
     // Por cartera, en cuadros agrupados: Global (C1-C3), Foránea (C5, C7, C8), Sierra (S2, S3, PDV, CAP) y Otras
+    // Con la región Costa o Sierra (sin otros filtros), las carteras se ven igual que con Todas: las de ese grupo de carteras
+    // (Costa = Global + Foránea, Sierra = Sierra), con todo lo facturado en ellas y su meta, sin importar la región del asesor
+    const carteraPorRegion = !window.PotentaAuth.esAsesor() && (f.region === 'Costa' || f.region === 'Sierra') && f.empresa === 'Ambas' && f.proceso === 'Todos' && !f.asesor;
+    const enRegCart = (c) => (REG_CART[f.region] || []).includes(grupoCartera(c));
+    const filasCart = carteraPorRegion ? data.facturas.filter((r) => r.anio === f.anio && ms.includes(r.mes) && enRegCart(String(r.cartera ?? '').trim().toUpperCase())) : periodo;
     const cam = new Map();
-    periodo.forEach((r) => {
+    filasCart.forEach((r) => {
       const k = String(r.cartera ?? '').trim().toUpperCase() || 'Sin cartera';
       if (!cam.has(k)) cam.set(k, { c: k, g: grupoCartera(k), fa: 0, n: 0, cli: new Set() });
       const o = cam.get(k); o.fa += r.valor; o.n++; o.cli.add(r.cliente);
@@ -144,8 +149,9 @@
     const metaTipo = (g) => sum(metas.filter((x) => x.tipo === g), (x) => x.meta);
     // Meta de la empresa por cartera (Actualizar datos → Metas por cartera): solo para administradores y lectores
     // y sin filtros de región, empresa, proceso ni asesor, porque es la meta de toda la empresa
-    const verMetaCartera = !window.PotentaAuth.esAsesor() && f.region === 'Todas' && f.empresa === 'Ambas' && f.proceso === 'Todos' && !f.asesor;
-    const metaCart = new Map(verMetaCartera ? window.PotentaAuth.metasCarteraDe(data).map((x) => [String(x.cartera).trim().toUpperCase(), Number(x.meta) * nM]) : []);
+    const verMetaCartera = !window.PotentaAuth.esAsesor() && (f.region === 'Todas' || carteraPorRegion) && f.empresa === 'Ambas' && f.proceso === 'Todos' && !f.asesor;
+    const metaCart = new Map(verMetaCartera ? window.PotentaAuth.metasCarteraDe(data).map((x) => [String(x.cartera).trim().toUpperCase(), Number(x.meta) * nM])
+      .filter(([c]) => !carteraPorRegion || enRegCart(c)) : []);
     metaCart.forEach((_, k) => { if (!cam.has(k)) cam.set(k, { c: k, g: grupoCartera(k), fa: 0, n: 0, cli: new Set() }); });
     cam.forEach((o) => { o.me = metaCart.get(o.c) || 0; o.p = o.me > 0 ? (o.fa / o.me) * 100 : null; });
     const gruposCartera = GRUPOS_CARTERA.map(([g, cods]) => {
@@ -154,7 +160,7 @@
       const mc = sum(xs, (c) => c.me);
       const fa = sum(xs, (c) => c.fa), me = mc || (g === 'Global' || g === 'Foránea' ? metaTipo(g) : 0);
       return { g, cods, xs, fa, me, p: me > 0 ? (fa / me) * 100 : null };
-    }).filter((x) => x.fa || x.me || x.g !== 'Otras');
+    }).filter((x) => (x.fa || x.me || x.g !== 'Otras') && (!carteraPorRegion || (REG_CART[f.region] || []).includes(x.g)));
     // Carteras de Sierra facturadas por asesores de Costa: aparte, para validarlas como Costa
     const cruceSierra = (() => {
       const m = new Map();
