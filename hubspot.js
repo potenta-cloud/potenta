@@ -155,6 +155,18 @@
     const cuentaEt = Object.fromEntries(ETAPAS.map(([e]) => [e, base.filter((r) => r.etapa === e).length]));
     const conOfv = todos.some((r) => r.ofv != null);
     const lista = enLista.slice(0, f.lMax);
+    // Reporte por asesor (PDF y Excel de Negocios): todos los negocios creados en el periodo, con los filtros de la lista,
+    // separados por asesor: los que tiene como propietario y los que acompaña como copropietario
+    const reporte = () => {
+      const fuente = enGrupo.filter(enPeriodo).filter((r) => (!f.coprop || coprop(r) === f.coprop) && (!f.lEtapa || r.etapa === f.lEtapa)
+        && (!busca || norm([r.nombre, r.empresa, r.ofv, r.propietario, r.copropietario, r.cartera, r.tipo].join(' ')).includes(busca)))
+        .sort((a, b) => String(a.creado).localeCompare(String(b.creado)) || (b.valor || 0) - (a.valor || 0));
+      const nombres = f.prop ? [f.prop] : [...new Set([...fuente.map(prop), ...fuente.map((r) => r.copropietario).filter(Boolean)])];
+      const regionDe = (n) => regiones.get(norm(n)) || 'Sin asignar';
+      nombres.sort((a, b) => GRUPOS.indexOf(regionDe(a)) - GRUPOS.indexOf(regionDe(b)) || a.localeCompare(b, 'es'));
+      return nombres.map((a) => ({ a, g: regionDe(a), p: fuente.filter((r) => prop(r) === a), c: f.prop ? [] : fuente.filter((r) => r.copropietario === a) }))
+        .filter((x) => x.p.length || x.c.length);
+    };
     // Pestañas
     const PESTS = [['resumen', 'Resumen'], ['negocios', 'Negocios'], ['equipo', esAs && !['Líder', 'Asesor comercial'].includes(window.PotentaAuth.cargo()) ? 'Por asesor' : 'Equipo']];
     if (!PESTS.some(([kk]) => kk === f.pest)) f.pest = 'resumen';
@@ -292,6 +304,7 @@
 
       </div>
 
+      <div class="hs-rep" aria-hidden="true"></div>
       <div class="hs-panel-fondo" hidden></div>
       <aside class="hs-panel" hidden aria-label="Detalle del negocio"></aside>`;
 
@@ -350,8 +363,33 @@
       tr.onclick = () => abrirNegocio(root, data, tr.dataset.neg);
       tr.onkeydown = (e) => { if (e.key === 'Enter') abrirNegocio(root, data, tr.dataset.neg); };
     });
-    $('#h-xls', root).onclick = () => window.PotentaExcel.desdePantalla(root, `Gestion HubSpot Potenta - ${periodoTxt}`,
-      [`Gestión HubSpot · descargado el ${new Date().toLocaleString('es-EC')}`, `Datos actualizados: ${act}`, (root.querySelector('.print-filtros') || {}).textContent || '']);
+    const infoXls = () => [`Gestión HubSpot · descargado el ${new Date().toLocaleString('es-EC')}`, `Datos actualizados: ${act}`, (root.querySelector('.print-filtros') || {}).textContent || ''];
+    $('#h-xls', root).onclick = () => {
+      if (f.pest !== 'negocios') { window.PotentaExcel.desdePantalla(root, `Gestion HubSpot Potenta - ${periodoTxt}`, infoXls()); return; }
+      // Negocios: una hoja por asesor (propietario y copropietario), una con todos y otra con las líneas de las OFV de SAP
+      const R = reporte(), B = 1, N = 2;
+      const CAMPOS = [['Fecha de creación', (r) => r.creado || ''], ['Nombre del negocio', (r) => r.nombre || ''], ['Empresa', (r) => r.empresa || ''],
+        ['Propietario', (r) => prop(r)], ['Copropietario', (r) => r.copropietario || ''], ['Grupo', (r) => grupoNombre(grupoDe(r))], ['Cartera', (r) => r.cartera || ''],
+        ['Tipo de negocio', (r) => r.tipo || ''], ['Etapa', (r) => NOMBRE[r.etapa] || r.etapa], ['Entró a Seguimiento', (r) => r.fseg || ''], ['A Pedido', (r) => r.fped || ''],
+        ['A Facturación', (r) => r.ffac || ''], ['Fecha de cierre (perdido)', (r) => (r.etapa === 'L' ? r.cierre || r.fper || '' : '')], ['Motivo pérdida (SAP)', (r) => r.motivo || ''],
+        ['OFV SAP', (r) => String(r.ofv || '').split(' ').filter(Boolean).join(', ')], ['Empresa SAP', (r) => BASES[r.base] || r.base || ''],
+        ['Valor ($)', (r) => Number(r.valor) || 0], ['Última nota', (r) => r.nota || ''], ['Enlace HubSpot', (r) => linkHs(r.id)]];
+      const cab = CAMPOS.map(([l]) => ({ v: l, s: B }));
+      const fila = (r) => CAMPOS.map(([, fn]) => { const v = fn(r); return typeof v === 'number' ? { v, s: N } : v; });
+      const total = (rs) => [{ v: 'Total', s: 5 }, ...CAMPOS.slice(1, -3).map(() => ''), { v: rs.reduce((x, r) => x + (r.valor || 0), 0), s: 4 }];
+      const tabla = (tit, rs) => (rs.length ? [[{ v: `${tit} (${rs.length} negocios)`, s: 5 }], cab, ...rs.map(fila), total(rs), []] : []);
+      const resumen = [[{ v: 'Potenta · Negocios por asesor', s: 1 }], ...infoXls().map((l) => [l]), [],
+        ['Asesor', 'Grupo', 'Negocios (propietario)', 'Valor', 'En Pedido ($)', 'En Facturación ($)', 'Perdidos', 'Abiertos', 'Como copropietario'].map((v) => ({ v, s: B })),
+        ...R.map((x) => { const c = conv(x.p); const r2 = (n) => Math.round(n * 100) / 100; return [x.a, grupoNombre(x.g), x.p.length, r2(c.v), r2(c.vped), r2(c.vfac), c.l, c.a, x.c.length]; })];
+      const todosN = [...new Map(R.flatMap((x) => [...x.p, ...x.c]).map((r) => [r.id, r])).values()];
+      const ids = new Set(todosN.map((r) => String(r.id))), porId = new Map(todosN.map((r) => [String(r.id), r]));
+      const lineas = (data.ofv || []).filter((l) => ids.has(String(l.neg)));
+      const hojas = [{ nombre: 'Resumen', filas: resumen }, { nombre: 'Todos los negocios', filas: [cab, ...todosN.map(fila)] },
+        ...R.map((x) => ({ nombre: x.a, filas: [[{ v: `${x.a} · ${grupoNombre(x.g)} · ${periodoTxt}`, s: 1 }], [], ...tabla('PROPIETARIO', x.p), ...tabla('COPROPIETARIO', x.c)] }))];
+      if (lineas.length) hojas.push({ nombre: 'Líneas OFV SAP', filas: [['Negocio', 'Propietario', 'OFV', 'Empresa SAP', 'Fecha SAP', 'Estado', 'Cliente', 'Cartera', 'Destino', 'Elaborado por', 'Propietario CRM (SAP)', 'Soporte técnico', 'Referencia', 'Descripción', 'Marca', 'Cantidad', 'Subtotal ($)'].map((v) => ({ v, s: B })),
+        ...lineas.map((l) => { const r = porId.get(String(l.neg)) || {}; return [r.nombre || '', prop(r), l.doc, BASES[l.base] || l.base || '', l.fecha || '', l.estado || '', l.cliente || '', l.cartera || '', l.destino || '', l.elaboro || '', l.propcrm || '', l.soporte || '', l.ref || '', l.desc || '', l.marca || '', Number(l.cant) || 0, { v: Number(l.subtotal) || 0, s: N }]; })] });
+      window.PotentaExcel.descargar(`HubSpot Negocios por asesor - ${f.prop || 'todos'} - ${periodoTxt}`, hojas);
+    };
     $('#h-pdf', root).onclick = () => {
       // Igual que el dashboard comercial: tema claro y nombre de archivo con el periodo
       const html = document.documentElement, tema = html.getAttribute('data-theme'), titulo = document.title;
@@ -360,7 +398,28 @@
       const pest = ($('.c-pest-b.on', root) || {}).textContent || '';
       $('.print-pest', root).innerHTML = pest ? `<b>Sección:</b> ${esc(pest)} · ` : '';
       document.title = `Gestion HubSpot Potenta - ${pest ? `${pest} - ` : ''}${periodoTxt}`.replace(/[\\/:*?"<>|]/g, '-');
-      const fin = () => { if (tema == null) html.removeAttribute('data-theme'); else html.setAttribute('data-theme', tema); document.title = titulo; window.removeEventListener('afterprint', fin); };
+      // Negocios: en lugar de la lista de la pantalla, el detalle completo por asesor, en hoja horizontal
+      const repEl = $('.hs-rep', root);
+      let hoja = null;
+      if (f.pest === 'negocios') {
+        const R = reporte();
+        const filaP = (r, otro) => `<tr><td>${esc(r.creado || '')}</td><td><div class="hs-nom">${esc(r.nombre || `Negocio ${r.id}`)}</div>${r.empresa ? `<div class="hs-emp">${esc(r.empresa)}</div>` : ''}${r.nota ? `<div class="hs-rep-nota">Nota: ${esc(r.nota.replace(/\s+/g, ' ').slice(0, 220))}${r.nota.length > 220 ? '…' : ''}</div>` : ''}</td>
+          <td>${esc(otro(r) || '—')}</td><td>${esc(r.cartera || '—')}</td><td>${esc(r.tipo || '—')}</td><td>${esc(NOMBRE[r.etapa] || '')}</td><td>${esc(r.etapa === 'L' ? r.cierre || r.fper || '' : '') || '—'}</td>
+          <td>${esc(String(r.ofv || '').split(' ').filter(Boolean).join(', ') || '—')}</td><td class="num"><b>${money(r.valor)}</b></td></tr>`;
+        const tab = (tit, rs, otroTit, otro) => (rs.length ? `<h4>${tit} (${int(rs.length)} negocios · ${money(rs.reduce((x, r) => x + (r.valor || 0), 0))})</h4>
+          <table class="mini hs-rep-t"><thead><tr><th>Creado</th><th>Negocio</th><th>${otroTit}</th><th>Cartera</th><th>Tipo</th><th>Etapa</th><th>Cierre</th><th>OFV SAP</th><th class="num">Valor</th></tr></thead>
+          <tbody>${rs.map((r) => filaP(r, otro)).join('')}<tr class="grupo-row"><td colspan="8"><b>Total</b></td><td class="num"><b>${money(rs.reduce((x, r) => x + (r.valor || 0), 0))}</b></td></tr></tbody></table>` : '');
+        repEl.innerHTML = R.map((x) => { const c = conv(x.p); return `<section class="hs-rep-a">
+          <h3>${esc(x.a)} <span>· ${esc(grupoNombre(x.g))} · ${int(x.p.length)} negocios como propietario${x.c.length ? ` · ${int(x.c.length)} como copropietario` : ''}</span></h3>
+          <p class="hs-rep-k">Valor ${money(c.v)} · Pedido ${money(c.vped)} (${int(c.ped)}) · Facturación ${money(c.vfac)} (${int(c.fac)}) · Perdidos ${int(c.l)} · Abiertos ${int(c.a)}</p>
+          ${tab('Propietario', x.p, 'Copropietario', (r) => r.copropietario)}${tab('Copropietario', x.c, 'Propietario', prop)}
+        </section>`; }).join('') || '<p>Ningún negocio con estos filtros.</p>';
+        root.classList.add('hs-rep-on');
+        hoja = document.createElement('style'); hoja.textContent = '@page { size: A4 landscape; margin: 10mm; }'; document.head.appendChild(hoja);
+        document.title = `HubSpot Negocios por asesor - ${f.prop || 'todos'} - ${periodoTxt}`.replace(/[\\/:*?"<>|]/g, '-');
+      }
+      const fin = () => { if (tema == null) html.removeAttribute('data-theme'); else html.setAttribute('data-theme', tema); document.title = titulo; window.removeEventListener('afterprint', fin);
+        root.classList.remove('hs-rep-on'); repEl.innerHTML = ''; if (hoja) hoja.remove(); };
       window.addEventListener('afterprint', fin);
       setTimeout(() => window.print(), 50);
     };
