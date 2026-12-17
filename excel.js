@@ -9,19 +9,21 @@
   // ---------- ZIP sin compresión (lo que Excel necesita para abrir un .xlsx) ----------
   const TABLA_CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
   const crc32 = (b) => { let c = 0xffffffff; for (let i = 0; i < b.length; i++) c = TABLA_CRC[(c ^ b[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
-  function zip(archivos) {
-    const partes = [], central = []; let off = 0;
+  // comp: contenidos ya comprimidos (deflate) de cada archivo; si no vienen, se guardan sin comprimir
+  function zip(archivos, comp) {
+    const partes = [], central = []; let off = 0, i = -1;
     const d = new Date(), hora = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1), fecha = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
     for (const [nombre, texto] of archivos) {
-      const n = enc.encode(nombre), b = enc.encode(texto), crc = crc32(b);
+      i++;
+      const n = enc.encode(nombre), raw = enc.encode(texto), crc = crc32(raw), b = comp ? comp[i] : raw, met = comp ? 8 : 0;
       const h = new DataView(new ArrayBuffer(30));
-      h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true);
-      h.setUint16(10, hora, true); h.setUint16(12, fecha, true); h.setUint32(14, crc, true); h.setUint32(18, b.length, true); h.setUint32(22, b.length, true);
+      h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, met, true);
+      h.setUint16(10, hora, true); h.setUint16(12, fecha, true); h.setUint32(14, crc, true); h.setUint32(18, b.length, true); h.setUint32(22, raw.length, true);
       h.setUint16(26, n.length, true); h.setUint16(28, 0, true);
       partes.push(new Uint8Array(h.buffer), n, b);
       const c = new DataView(new ArrayBuffer(46));
-      c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, 0, true);
-      c.setUint16(12, hora, true); c.setUint16(14, fecha, true); c.setUint32(16, crc, true); c.setUint32(20, b.length, true); c.setUint32(24, b.length, true);
+      c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, met, true);
+      c.setUint16(12, hora, true); c.setUint16(14, fecha, true); c.setUint32(16, crc, true); c.setUint32(20, b.length, true); c.setUint32(24, raw.length, true);
       c.setUint16(28, n.length, true); c.setUint32(42, off, true);
       central.push(new Uint8Array(c.buffer), n);
       off += 30 + n.length + b.length;
@@ -48,7 +50,17 @@
     const cols = anchos.length ? `<cols>${anchos.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w || 8}" customWidth="1"/>`).join('')}</cols>` : '';
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>${cols}<sheetData>${rows}</sheetData></worksheet>`;
   }
-  function libro(hojas) {
+  function libro(hojas) { return zip(archivosLibro(hojas)); }
+  // Igual que libro, pero comprimido (los Excel grandes pesan unas 10 veces menos); si el navegador no puede, sin comprimir
+  async function libroComprimido(hojas) {
+    const f = archivosLibro(hojas);
+    if (typeof CompressionStream === 'undefined') return zip(f);
+    try {
+      const comp = await Promise.all(f.map(([, t]) => new Response(new Blob([enc.encode(t)]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer().then((x) => new Uint8Array(x))));
+      return zip(f, comp);
+    } catch { return zip(f); }
+  }
+  function archivosLibro(hojas) {
     const usados = new Set();
     hojas = hojas.map((h) => {
       let n = String(h.nombre || 'Hoja').replace(/[\\/?*[\]:]/g, ' ').trim().slice(0, 31) || 'Hoja', k = 2;
@@ -63,7 +75,7 @@
       ['xl/styles.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="0.0%"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFDEBE0"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="6"><xf/><xf fontId="1" fillId="2" applyFont="1" applyFill="1"/><xf numFmtId="3" applyNumberFormat="1"/><xf numFmtId="164" applyNumberFormat="1"/><xf numFmtId="3" fontId="1" applyNumberFormat="1" applyFont="1"/><xf fontId="1" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>'],
       ...hojas.map((h, i) => [`xl/worksheets/sheet${i + 1}.xml`, hojaXml(h.filas)]),
     ];
-    return zip(f);
+    return f;
   }
 
   // ---------- Desde las tablas que se ven en pantalla ----------
@@ -100,7 +112,7 @@
   function desdePantalla(root, archivo, info) {
     const hojas = [{ nombre: 'Resumen', filas: [[{ v: 'Potenta', s: 1 }], ...info.map((l) => [l])] }];
     root.querySelectorAll('table').forEach((t) => {
-      if (t.closest('[hidden], .no-excel')) return;
+      if (t.closest('[hidden], .no-excel, .c-oculta')) return; // solo la pestaña abierta
       const card = t.closest('.card');
       let tit = (card?.querySelector('h2')?.innerText || 'Tabla').replace(/\s*\(\d[\d.]*\)\s*$/, '').trim();
       // Una segunda tabla dentro de la misma tarjeta lleva su subtítulo: "Por asesor (Pronóstico)"
@@ -111,9 +123,9 @@
     });
     descargar(archivo, hojas);
   }
-  function descargar(archivo, hojas) {
+  async function descargar(archivo, hojas) {
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(libro(hojas));
+    a.href = URL.createObjectURL(await libroComprimido(hojas));
     a.download = `${archivo.replace(/[\\/:*?"<>|]/g, '-')}.xlsx`;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);

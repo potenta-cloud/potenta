@@ -444,6 +444,25 @@ body.hs-bloqueo { overflow: hidden; }
   .hs-ofv-tot { text-align: left; }
   .hs-nom { max-width: none; }
 }
+/* Reporte por asesor de Negocios (solo al imprimir) */
+.hs-rep { display: none; }
+@media print {
+  .hs-rep-on .hs-rep { display: block; }
+  .hs-rep-on [data-p="negocios"], .hs-rep-on .hs-grupos { display: none !important; }
+  .hs-rep-a { break-before: page; }
+  .hs-rep-a:first-child { break-before: auto; }
+  .hs-rep-a h3 { font-size: 13px; margin: 0 0 2px; }
+  .hs-rep-a h3 span { font-weight: 400; color: #555; font-size: 11px; }
+  .hs-rep-k { font-size: 10px; margin: 0 0 6px; color: #333; }
+  .hs-rep-a h4 { font-size: 11px; margin: 8px 0 4px; }
+  .hs-rep-t { font-size: 9px; width: 100%; }
+  .hs-rep-t th, .hs-rep-t td { white-space: normal; padding: 3px 4px; vertical-align: top; }
+  .hs-rep-t td:first-child, .hs-rep-t td.num { white-space: nowrap; }
+  .hs-rep-t .hs-nom { font-size: 9px; min-width: 0; max-width: none; }
+  .hs-rep-t .hs-emp { font-size: 8.5px; color: #555; }
+  .hs-rep-nota { font-size: 8.5px; color: #444; font-style: italic; margin-top: 2px; }
+  .hs-rep-t tr { break-inside: avoid; }
+}
 @media print { .hs-panel, .hs-panel-fondo, .hs-ltool, .hs-lchips { display: none !important; } .hs-g { break-inside: avoid; } .hs-lista tr { break-inside: avoid; } }
 
 .card.promo { border-left: 4px solid var(--brand); }
