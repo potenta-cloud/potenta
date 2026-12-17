@@ -43,9 +43,9 @@
     // Negocios de HubSpot: etapa actual y etapas por las que pasó (letras, ver hubspot.js)
     // fseg/fped/ffac/fper: fecha en que entró a Seguimiento, Pedido, Facturación y Cierre perdido
     // empresa (asociada en HubSpot o cliente de la OFV), tipo de negocio, fecha de cierre, cartera, OFV de SAP (números separados
-    // por espacio), última nota, motivo de pérdida y empresa de SAP (ST / IP)
+    // por espacio), última nota, motivo de pérdida, empresa de SAP (ST / IP), último contacto y última actividad (fecha y hora)
     negocios: ['id', 'creado', 'anio', 'mes', 'etapa', 'paso', 'valor', 'propietario', 'copropietario', 'nombre', 'fseg', 'fped', 'ffac', 'fper',
-      'empresa', 'tipo', 'cierre', 'cartera', 'ofv', 'nota', 'motivo', 'base'],
+      'empresa', 'tipo', 'cierre', 'cartera', 'ofv', 'nota', 'motivo', 'base', 'ucont', 'uact'],
     // Líneas de las ofertas de venta (OFV) de SAP unidas a un negocio de HubSpot (neg = id del negocio)
     ofv: ['neg', 'doc', 'base', 'fecha', 'estado', 'cliente', 'cartera', 'destino', 'elaboro', 'propcrm', 'soporte', 'ref', 'desc', 'marca', 'cant', 'subtotal'],
     // Artículos por cliente (Excel "Subir archivo de empresas" en Clientes): cantidad total comprada de cada artículo
