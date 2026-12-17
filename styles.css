@@ -455,6 +455,11 @@ body.hs-bloqueo { overflow: hidden; }
   .hs-rep-a h3 span { font-weight: 400; color: #555; font-size: 11px; }
   .hs-rep-k { font-size: 10px; margin: 0 0 6px; color: #333; }
   .hs-rep-a h4 { font-size: 11px; margin: 8px 0 4px; }
+  .hs-rep-mes { background: #1b365d; color: #fff; font-weight: 700; font-size: 10.5px; text-align: center; padding: 5px; margin: 12px 0 4px; break-after: avoid; }
+  .hs-rep-a h3 { background: #0f172a; color: #fff; padding: 7px 10px; }
+  .hs-rep-a h3 span { color: #cbd5e1 !important; }
+  .hs-rep-t thead th { background: #1e293b !important; color: #fff !important; }
+  .hs-rep-a h4 { break-after: avoid; }
   .hs-rep-t { font-size: 9px; width: 100%; }
   .hs-rep-t th, .hs-rep-t td { white-space: normal; padding: 3px 4px; vertical-align: top; }
   .hs-rep-t td:first-child, .hs-rep-t td.num { white-space: nowrap; }

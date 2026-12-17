@@ -371,21 +371,45 @@
       const CAMPOS = [['Fecha de creación', (r) => r.creado || ''], ['Nombre del negocio', (r) => r.nombre || ''], ['Empresa', (r) => r.empresa || ''],
         ['Propietario', (r) => prop(r)], ['Copropietario', (r) => r.copropietario || ''], ['Grupo', (r) => grupoNombre(grupoDe(r))], ['Cartera', (r) => r.cartera || ''],
         ['Tipo de negocio', (r) => r.tipo || ''], ['Etapa', (r) => NOMBRE[r.etapa] || r.etapa], ['Entró a Seguimiento', (r) => r.fseg || ''], ['A Pedido', (r) => r.fped || ''],
-        ['A Facturación', (r) => r.ffac || ''], ['Fecha de cierre (perdido)', (r) => (r.etapa === 'L' ? r.cierre || r.fper || '' : '')], ['Motivo pérdida (SAP)', (r) => r.motivo || ''],
+        ['A Facturación', (r) => r.ffac || ''], ['Fecha de cierre (perdido)', (r) => (r.etapa === 'L' ? r.cierre || r.fper || '' : '')], ['Último contacto', (r) => r.ucont || ''], ['Última actividad', (r) => r.uact || ''], ['Motivo pérdida (SAP)', (r) => r.motivo || ''],
         ['OFV SAP', (r) => String(r.ofv || '').split(' ').filter(Boolean).join(', ')], ['Empresa SAP', (r) => BASES[r.base] || r.base || ''],
         ['Valor ($)', (r) => Number(r.valor) || 0], ['Última nota', (r) => r.nota || ''], ['Enlace HubSpot', (r) => linkHs(r.id)]];
       const cab = CAMPOS.map(([l]) => ({ v: l, s: B }));
       const fila = (r) => CAMPOS.map(([, fn]) => { const v = fn(r); return typeof v === 'number' ? { v, s: N } : v; });
-      const total = (rs) => [{ v: 'Total', s: 5 }, ...CAMPOS.slice(1, -3).map(() => ''), { v: rs.reduce((x, r) => x + (r.valor || 0), 0), s: 4 }];
-      const tabla = (tit, rs) => (rs.length ? [[{ v: `${tit} (${rs.length} negocios)`, s: 5 }], cab, ...rs.map(fila), total(rs), []] : []);
       const resumen = [[{ v: 'Potenta · Negocios por asesor', s: 1 }], ...infoXls().map((l) => [l]), [],
         ['Asesor', 'Grupo', 'Negocios (propietario)', 'Valor', 'En Pedido ($)', 'En Facturación ($)', 'Perdidos', 'Abiertos', 'Como copropietario'].map((v) => ({ v, s: B })),
         ...R.map((x) => { const c = conv(x.p); const r2 = (n) => Math.round(n * 100) / 100; return [x.a, grupoNombre(x.g), x.p.length, r2(c.v), r2(c.vped), r2(c.vfac), c.l, c.a, x.c.length]; })];
       const todosN = [...new Map(R.flatMap((x) => [...x.p, ...x.c]).map((r) => [r.id, r])).values()];
       const ids = new Set(todosN.map((r) => String(r.id))), porId = new Map(todosN.map((r) => [String(r.id), r]));
       const lineas = (data.ofv || []).filter((l) => ids.has(String(l.neg)));
-      const hojas = [{ nombre: 'Resumen', filas: resumen }, { nombre: 'Todos los negocios', filas: [cab, ...todosN.map(fila)] },
-        ...R.map((x) => ({ nombre: x.a, filas: [[{ v: `${x.a} · ${grupoNombre(x.g)} · ${periodoTxt}`, s: 1 }], [], ...tabla('PROPIETARIO', x.p), ...tabla('COPROPIETARIO', x.c)] }))];
+      // Hoja de cada asesor: por mes de creación, sus negocios como propietario y como copropietario, con formato y filtros
+      const CX = [['Fecha de creación', (r) => r.creado || ''], ['Nombre del negocio', (r) => r.nombre || ''], ['Empresa', (r) => r.empresa || ''], ['Propietario', (r) => prop(r)],
+        ['Copropietario', (r) => r.copropietario || ''], ['Cartera', (r) => r.cartera || ''], ['Tipo de negocio', (r) => r.tipo || ''], ['Etapa del negocio', (r) => NOMBRE[r.etapa] || r.etapa || ''],
+        ['Fecha de cierre', (r) => (r.etapa === 'L' ? r.cierre || r.fper || '' : '')], ['OFV SAP', (r) => String(r.ofv || '').split(' ').filter(Boolean).join(', ')],
+        ['Último contacto', (r) => r.ucont || ''], ['Última actividad', (r) => r.uact || ''], ['Motivo pérdida (SAP)', (r) => r.motivo || ''], ['Última nota', (r) => r.nota || ''], ['Valor', (r) => Number(r.valor) || 0]];
+      const NC = CX.length, ULT = String.fromCharCode(64 + NC), ETS = { L: 18, F: 19, W: 20, N: 21, C: 22, S: 23 };
+      const hojaAsesor = (x) => {
+        const filas = [], combinar = [], tablas = [], alto = {};
+        const linea = (txt, st, h) => { filas.push([{ v: txt, s: st }, ...Array(NC - 1).fill({ v: '', s: st })]); combinar.push(`A${filas.length}:${ULT}${filas.length}`); if (h) alto[filas.length] = h; };
+        linea(`ANÁLISIS ${x.a.toUpperCase()} — ${periodoTxt}`, 6, 28); filas.push([]);
+        const meses = [...new Set([...x.p, ...x.c].map((r) => String(r.creado || '').slice(0, 7)))].filter(Boolean).sort();
+        for (const mm of meses) {
+          linea(`${MESES_L[Number(mm.slice(5, 7)) - 1].toUpperCase()} ${mm.slice(0, 4)} — PROPIETARIO / COPROPIETARIO`, 7, 24);
+          for (const [tit, rs] of [['PROPIETARIO', x.p], ['COPROPIETARIO', x.c]]) {
+            const xs = rs.filter((r) => String(r.creado || '').startsWith(mm));
+            if (!xs.length) continue;
+            linea(`${tit} (${xs.length} ${xs.length === 1 ? 'negocio' : 'negocios'})`, 8, 20);
+            filas.push(CX.map(([l], k) => ({ v: l, s: k === NC - 1 ? 10 : 9 }))); const ini = filas.length; alto[ini] = 22;
+            xs.forEach((r, i) => { const z = i % 2 === 1; filas.push(CX.map(([l, fn], k) => { const v = fn(r);
+              return k === NC - 1 ? { v, s: z ? 14 : 13 } : l === 'Etapa del negocio' ? { v, s: ETS[r.etapa] || 24 } : { v, s: z ? 12 : 11 }; })); });
+            tablas.push({ ref: `A${ini}:${ULT}${filas.length}` });
+            filas.push([{ v: 'Total general', s: 15 }, ...Array(NC - 2).fill({ v: '', s: 17 }), { v: Math.round(xs.reduce((t, r) => t + (r.valor || 0), 0) * 100) / 100, s: 16 }]); alto[filas.length] = 20;
+            filas.push([]);
+          }
+        }
+        return { nombre: x.a, filas, combinar, tablas, alto, congelar: false, anchos: [14, 44, 30, 18, 18, 9, 18, 17, 13, 18, 16, 16, 18, 48, 13] };
+      };
+      const hojas = [...R.map(hojaAsesor), { nombre: 'Resumen', filas: resumen }, { nombre: 'Todos los negocios', filas: [cab, ...todosN.map(fila)] }];
       if (lineas.length) hojas.push({ nombre: 'Líneas OFV SAP', filas: [['Negocio', 'Propietario', 'OFV', 'Empresa SAP', 'Fecha SAP', 'Estado', 'Cliente', 'Cartera', 'Destino', 'Elaborado por', 'Propietario CRM (SAP)', 'Soporte técnico', 'Referencia', 'Descripción', 'Marca', 'Cantidad', 'Subtotal ($)'].map((v) => ({ v, s: B })),
         ...lineas.map((l) => { const r = porId.get(String(l.neg)) || {}; return [r.nombre || '', prop(r), l.doc, BASES[l.base] || l.base || '', l.fecha || '', l.estado || '', l.cliente || '', l.cartera || '', l.destino || '', l.elaboro || '', l.propcrm || '', l.soporte || '', l.ref || '', l.desc || '', l.marca || '', Number(l.cant) || 0, { v: Number(l.subtotal) || 0, s: N }]; })] });
       window.PotentaExcel.descargar(`HubSpot Negocios por asesor - ${f.prop || 'todos'} - ${periodoTxt}`, hojas);
@@ -412,7 +436,8 @@
         repEl.innerHTML = R.map((x) => { const c = conv(x.p); return `<section class="hs-rep-a">
           <h3>${esc(x.a)} <span>· ${esc(grupoNombre(x.g))} · ${int(x.p.length)} negocios como propietario${x.c.length ? ` · ${int(x.c.length)} como copropietario` : ''}</span></h3>
           <p class="hs-rep-k">Valor ${money(c.v)} · Pedido ${money(c.vped)} (${int(c.ped)}) · Facturación ${money(c.vfac)} (${int(c.fac)}) · Perdidos ${int(c.l)} · Abiertos ${int(c.a)}</p>
-          ${tab('Propietario', x.p, 'Copropietario', (r) => r.copropietario)}${tab('Copropietario', x.c, 'Propietario', prop)}
+          ${[...new Set([...x.p, ...x.c].map((r) => String(r.creado || '').slice(0, 7)))].filter(Boolean).sort().map((mm) => `<div class="hs-rep-mes">${esc(MESES_L[Number(mm.slice(5, 7)) - 1].toUpperCase())} ${mm.slice(0, 4)} — PROPIETARIO / COPROPIETARIO</div>
+            ${tab('Propietario', x.p.filter((r) => String(r.creado).startsWith(mm)), 'Copropietario', (r) => r.copropietario)}${tab('Copropietario', x.c.filter((r) => String(r.creado).startsWith(mm)), 'Propietario', prop)}`).join('')}
         </section>`; }).join('') || '<p>Ningún negocio con estos filtros.</p>';
         root.classList.add('hs-rep-on');
         hoja = document.createElement('style'); hoja.textContent = '@page { size: A4 landscape; margin: 10mm; }'; document.head.appendChild(hoja);
