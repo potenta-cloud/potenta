@@ -97,6 +97,7 @@
             <td class="row-actions"><button class="small" data-reset>Cambiar contraseña</button> ${c.usuario.toLowerCase() === yo ? '' : '<button class="small danger" data-del>Quitar acceso</button>'}</td>
           </tr>`).join('')}</tbody>
         </table></div>
+        <div class="toolbar" style="margin-top:10px"><button class="small primary" data-guardar disabled>💾 Guardar cambios</button> <span class="muted" style="font-size:.85rem" data-pend-acc></span></div>
         <p class="muted" style="font-size:.85rem;margin:10px 0 0"><b>Administrador:</b> ve y cambia todo, actualiza datos y gestiona usuarios. <b>Lector:</b> consulta todo (Comercial, HubSpot y Tareas). <b>Asesor:</b> ve solo el área que elijas — <b>Comercial y HubSpot</b> (sus propias ventas, metas, cotizaciones y negocios, más la pestaña <i>Mis actividades comerciales</i>), <b>Solo Marketing</b> (<i>Mis actividades de marketing</i>) o ambas. Marca <b>Técnico de campo</b> a los asesores que hacen visitas: verán y marcarán sus visitas en Tareas; sus datos van cifrados aparte, así que no puede ver los de los demás.</p>
       </div>
 
@@ -119,7 +120,7 @@
             <td><select data-grupo style="width:auto">${['Costa', 'Sierra', 'Sin asignar'].map((r) => `<option ${x.region === r ? 'selected' : ''}>${r}</option>`).join('')}</select></td>
             <td class="muted" style="font-size:.85rem">${x.aqui ? 'Asignado aquí' : x.region === 'Sin asignar' ? '<span class="badge warn">Falta asignar</span>' : 'Según SAP'}</td></tr>`).join('') || '<tr><td colspan="3" class="empty">Todavía no hay asesores en los datos.</td></tr>'}</tbody>
         </table></div>
-        <button class="primary" id="u-guardar-grupos" style="margin-top:12px">Guardar grupos y publicar</button>
+        <div class="toolbar" style="margin-top:12px"><button class="small primary" data-guardar disabled>💾 Guardar cambios</button> <span class="muted" style="font-size:.85rem" data-pend-gr></span></div>
       </div>
 
       <form class="card" id="u-alta" style="margin-bottom:16px">
@@ -132,19 +133,42 @@
           <div><label for="u-clave">Contraseña</label><input id="u-clave" type="password" required minlength="8" autocomplete="new-password"></div>
           <div><label for="u-clave2">Repetir contraseña</label><input id="u-clave2" type="password" required minlength="8" autocomplete="new-password"></div>
         </div>
-        <button class="primary" type="submit" style="margin-top:12px">Agregar y publicar</button>
+        <button class="primary" type="submit" style="margin-top:12px">💾 Guardar y agregar usuario</button>
       </form>
 
       <div class="card">
         <h2>Token de GitHub</h2>
         <p class="muted" style="margin-top:0">Los cambios de usuarios se publican en GitHub. Usa el mismo token del importador de Excel; se guarda solo en este navegador.</p>
         <input type="password" id="u-token" value="${esc(A.token())}" placeholder="github_pat_…" autocomplete="off">
+        <div class="toolbar" style="margin-top:8px"><button class="small primary" id="u-guardar-token">💾 Guardar token</button></div>
         <p id="u-msg" class="${msg.startsWith('✔') ? 'ok-msg' : 'form-error'}" ${msg ? '' : 'hidden'}>${esc(msg)}</p>
-      </div>`;
+      </div>
+      <div class="imp-barra" id="u-barra" hidden><span id="u-btxt"></span><button class="primary" data-guardar>💾 Guardar cambios</button></div><div class="imp-esp"></div>`;
 
     const token = () => $('#u-token', root).value.trim();
     const aviso = (t) => { msg = t; const p = $('#u-msg', root); p.textContent = t; p.hidden = !t; p.className = t.startsWith('✔') ? 'ok-msg' : 'form-error'; p.scrollIntoView({ block: 'nearest' }); };
+    // Cambios pendientes: se acumulan y se publican juntos con cualquier botón Guardar
+    const pend = { acc: {}, grupos: null };
+    const nPend = () => Object.keys(pend.acc).length + (pend.grupos ? 1 : 0);
+    const pintarPend = () => {
+      const nA = Object.keys(pend.acc).length, partes = [];
+      if (nA) partes.push(`${nA === 1 ? 'acceso de 1 usuario' : `accesos de ${nA} usuarios`} (${Object.keys(pend.acc).join(', ')})`);
+      if (pend.grupos) partes.push('grupos Costa / Sierra');
+      $('[data-pend-acc]', root).textContent = nA ? `Sin guardar: ${nA === 1 ? '1 usuario' : `${nA} usuarios`}` : '';
+      $('[data-pend-gr]', root).textContent = pend.grupos ? 'Sin guardar' : '';
+      $$('[data-guardar]', root).forEach((b) => { b.disabled = !nPend(); });
+      $('#u-barra', root).hidden = !nPend();
+      $('#u-btxt', root).textContent = `Tienes cambios sin guardar: ${partes.join(' y ')}.`;
+    };
+    const anotar = (u, cambio) => { pend.acc[u] = { ...(pend.acc[u] || {}), ...cambio }; pintarPend(); };
     const ejecutar = async (cambios, mensaje, ok, btn) => {
+      // Suma lo pendiente (salvo usuarios que se dan de baja) para no perderlo al publicar
+      const bajas = (cambios.bajas || []).map((x) => x.toLowerCase());
+      const extra = Object.entries(pend.acc).filter(([u]) => !bajas.includes(u.toLowerCase())).map(([usuario, c]) => ({ usuario, ...c }));
+      const altas = [...extra];
+      for (const a of cambios.altas || []) { const i = altas.findIndex((x) => x.usuario === a.usuario); if (i >= 0) altas[i] = { ...altas[i], ...a }; else altas.push(a); }
+      cambios = { ...cambios, altas, ...(pend.grupos ? { datos: { ...(cambios.datos || {}), grupos: pend.grupos } } : {}) };
+      if (nPend() && extra.length + (pend.grupos ? 1 : 0) > 0 && !/pendientes/.test(mensaje)) mensaje += ' (y cambios pendientes de Usuarios)';
       const txt = btn?.textContent; if (btn) { btn.disabled = true; btn.textContent = 'Publicando…'; }
       try { await A.publicar(cambios, mensaje, token()); msg = `✔ ${ok} Los demás lo verán en 1 a 10 minutos.`; render(root); }
       catch (e) { aviso(`No se pudo publicar: ${e.message}`); if (btn) { btn.disabled = false; btn.textContent = txt; } }
@@ -167,13 +191,24 @@
       const tecnico = rol === 'asesor' && $('#u-tec', root).checked;
       ejecutar({ altas: [{ usuario: u, clave: c1, rol, asesor, area, ...(tecnico ? { tecnico } : {}) }] }, `Agrega usuario ${u}`, `Usuario "${u}" agregado.`, e.submitter);
     };
-    $('#u-guardar-grupos', root).onclick = (e) => {
-      const grupos = $$('tr[data-g]', root).map((tr) => ({ asesor: tr.dataset.g, region: $('[data-grupo]', tr).value })).filter((g) => g.region !== 'Sin asignar');
-      ejecutar({ datos: { grupos } }, 'Asigna grupo Costa / Sierra a los asesores', `Grupos guardados (${grupos.length} asesores).`, e.currentTarget);
+    const gruposUI = () => $$('tr[data-g]', root).map((tr) => ({ asesor: tr.dataset.g, region: $('[data-grupo]', tr).value })).filter((g) => g.region !== 'Sin asignar');
+    const gruposIni = JSON.stringify(gruposUI());
+    $$('[data-grupo]', root).forEach((sel) => sel.onchange = () => { const g = gruposUI(); pend.grupos = JSON.stringify(g) === gruposIni ? null : g; pintarPend(); });
+    $$('[data-guardar]', root).forEach((b) => b.onclick = (e) => {
+      if (!nPend()) return;
+      const partes = [];
+      if (Object.keys(pend.acc).length) partes.push(`accesos de ${Object.keys(pend.acc).join(', ')}`);
+      if (pend.grupos) partes.push('grupos Costa / Sierra');
+      ejecutar({}, `Actualiza usuarios: ${partes.join(' y ')} (cambios pendientes)`, 'Cambios guardados.', e.currentTarget);
+    });
+    $('#u-guardar-token', root).onclick = () => {
+      const t = token(); if (!t) return aviso('Pega el token antes de guardarlo.');
+      try { localStorage.setItem('potenta-gh-token', t); aviso('✔ Token guardado en este navegador.'); } catch { aviso('No se pudo guardar el token en este navegador.'); }
     };
     const verAsesor = () => { const as = $('#u-rol', root).value === 'asesor';
       $('#u-area-box', root).hidden = !as; $('#u-asesor-box', root).hidden = !as || $('#u-area', root).value === 'marketing'; };
     $('#u-rol', root).onchange = verAsesor; $('#u-area', root).onchange = verAsesor; verAsesor();
+    pintarPend();
     $$('tr[data-u]', root).forEach((tr) => {
       const u = tr.dataset.u;
       const rol = $('[data-rol]', tr);
@@ -181,13 +216,13 @@
       rol.onchange = () => {
         const nuevo = rol.value;
         if ((antes.rol === 'asesor') === (nuevo === 'asesor')) {
-          return ejecutar({ altas: [{ usuario: u, rol: nuevo }] }, `Cambia rol de ${u}`, `Rol de "${u}" actualizado.`);
+          return anotar(u, { rol: nuevo });
         }
         // Cambia la llave que abre sus datos: hace falta una contraseña nueva
         rol.value = antes.rol;
         window.openDialog({
           title: `Cambiar a ${ROLES[nuevo]}: ${u}`,
-          ok: 'Guardar y publicar',
+          ok: 'Aceptar',
           body: `<p class="muted" style="margin-top:0">${nuevo === 'asesor' ? 'Desde ahora solo verá sus propios datos.' : 'Desde ahora verá los datos de toda la empresa.'} Por seguridad, este cambio requiere definir una contraseña nueva para el usuario.</p>
             <div class="form-grid">
               ${nuevo === 'asesor' ? `<div class="full"><label for="rr">Área que ve</label><select id="rr" name="area">${optsArea(areaDe(antes))}</select></div>
@@ -198,28 +233,28 @@
           onSubmit: (fd) => {
             const err = validar(u, fd.c1, fd.c2); if (err) return err;
             if (nuevo === 'asesor' && fd.area !== 'marketing' && !fd.asesor) return 'Elige el asesor de SAP.';
-            ejecutar({ altas: [{ usuario: u, rol: nuevo, clave: fd.c1, ...(nuevo === 'asesor' ? { area: fd.area, asesor: fd.area === 'marketing' ? '' : fd.asesor } : {}) }] }, `Cambia rol de ${u}`, `"${u}" ahora es ${ROLES[nuevo]}.`);
+            rol.value = nuevo;
+            anotar(u, { rol: nuevo, clave: fd.c1, ...(nuevo === 'asesor' ? { area: fd.area, asesor: fd.area === 'marketing' ? '' : fd.asesor } : {}) });
           },
         });
       };
       const selR = $('[data-area]', tr);
       if (selR) selR.onchange = () => {
         const area = selR.value;
-        if (area === 'marketing' || antes.asesor) return ejecutar({ altas: [{ usuario: u, area }] }, `Cambia área de ${u}`, `"${u}" ahora ve: ${AREAS[area]}.`);
+        if (area === 'marketing' || antes.asesor || pend.acc[u]?.asesor) return anotar(u, { area });
         // Pasa a ver Comercial: hay que elegir su asesor de SAP
         selR.value = areaDe(antes);
         window.openDialog({
-          title: `${u}: ${AREAS[area]}`, ok: 'Guardar y publicar',
+          title: `${u}: ${AREAS[area]}`, ok: 'Aceptar',
           body: `<p class="muted" style="margin-top:0">Para ver Comercial y HubSpot, elige de qué asesor de SAP son sus datos.</p><label for="ra2">Asesor de SAP</label><select id="ra2" name="asesor" required>${optsAsesor('')}</select>`,
           onSubmit: (fd) => { if (!fd.asesor) return 'Elige el asesor de SAP.';
-            ejecutar({ altas: [{ usuario: u, area, asesor: fd.asesor }] }, `Cambia área de ${u}`, `"${u}" ahora ve: ${AREAS[area]}.`); },
+            selR.value = area; anotar(u, { area, asesor: fd.asesor }); },
         });
       };
       const ct = $('[data-tec]', tr);
-      if (ct) ct.onchange = () => ejecutar({ altas: [{ usuario: u, tecnico: ct.checked }] }, `${ct.checked ? 'Marca' : 'Quita'} a ${u} como técnico de campo`,
-        ct.checked ? `"${u}" ahora es técnico de campo: verá sus visitas en Tareas.` : `"${u}" ya no es técnico de campo.`);
+      if (ct) ct.onchange = () => anotar(u, { tecnico: ct.checked });
       const selA = $('[data-asesor]', tr);
-      if (selA) selA.onchange = () => { if (selA.value) ejecutar({ altas: [{ usuario: u, asesor: selA.value }] }, `Cambia asesor de ${u}`, `"${u}" ahora ve los datos de ${selA.value}.`); };
+      if (selA) selA.onchange = () => { if (selA.value) anotar(u, { asesor: selA.value }); };
       $('[data-reset]', tr).onclick = () => {
         window.openDialog({
           title: `Nueva contraseña para ${u}`,

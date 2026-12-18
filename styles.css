@@ -480,7 +480,7 @@ body.hs-bloqueo { overflow: hidden; }
 .imp-barra.err { border-color: var(--bad); border-left-color: var(--bad); }
 .imp-barra.err [data-guardar] { display: none; }
 .imp-barra span { flex: 1; min-width: 180px; }
-#imp-barra:not([hidden]) + .imp-esp { height: 80px; }
+#imp-barra:not([hidden]) + .imp-esp, #u-barra:not([hidden]) + .imp-esp { height: 80px; }
 @media print { .imp-barra { display: none !important; } }
 .drop { display: block; border: 2px dashed var(--border); border-radius: 12px; padding: 22px 16px; text-align: center; cursor: pointer; color: var(--text); }
 .drop:hover, .drop.on { border-color: var(--accent); background: var(--accent-soft); }
