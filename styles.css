@@ -674,6 +674,10 @@ tr.grupo-row td { background: var(--surface-2); border-top: 2px solid var(--bord
 .cl-tw { overflow-x: auto; }
 .cl-grid.cl-ancho { display: block; } .cl-grid.cl-ancho > .card + .card { margin-top: 12px; }
 .cl-anio { color: var(--muted); font-size: .85rem; }
+.cl-anio-b { font: inherit; font-weight: 700; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline dotted; }
+.cl-anio-b.on { background: var(--accent-soft); border-radius: 6px; padding: 1px 6px; text-decoration: none; }
+.cl-mes { font-size: .78rem; }
+@media print { .cl-anio-b { color: inherit; text-decoration: none; } }
 .cl-stock { font-weight: 700; } .cl-stock.si { color: var(--ok); } .cl-stock.no { color: var(--bad); }
 @media print { .cl-tw { overflow: visible; } }
 /* Marca de agua CONFIDENCIAL al imprimir Clientes (un elemento fijo se repite en cada hoja) */

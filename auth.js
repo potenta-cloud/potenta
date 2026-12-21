@@ -53,7 +53,7 @@
     // Catálogo por empresa (PDF de SAP cargado en Clientes): CODSEIN, sección (familia / subfamilia) y ruta de su foto
     catalogo: ['empresa', 'codsein', 'familia', 'sub', 'img'],
     // Del sincronizador (SAP), para Clientes: cantidad facturada por cliente, artículo (CodSEIN) y año, y stock disponible
-    ventasCli: ['empresa', 'cliente', 'codsein', 'anio', 'cantidad'],
+    ventasCli: ['empresa', 'cliente', 'codsein', 'anio', 'cantidad', 'mes'], // mes: desde el sincronizador v11 (antes, total del año)
     stock: ['empresa', 'codsein', 'disponible'],
   };
 

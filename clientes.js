@@ -20,7 +20,8 @@
   const int = (n) => Math.round(n || 0).toLocaleString('es-EC');
   const norm = (s) => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
   const PROCESOS = ['Automatización', 'Instrumentación'];
-  const f = { q: '', proceso: 'Todos', empresa: 'Todas', ver: 'Todos', orden: 'unidades' };
+  const MESES_C = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+  const f = { q: '', proceso: 'Todos', empresa: 'Todas', ver: 'Todos', orden: 'unidades', mesAnio: null }; // mesAnio: año que se ve por meses en la ficha
   const abiertas = new Set(); // categorías desplegadas en la ficha (cliente|proceso|categoría)
 
   // Categoría de un artículo: la del Excel si trae columna Categoría/Familia; si no, se deduce de la descripción.
@@ -185,16 +186,23 @@
       const V = ventas(), anios = V.anios, conStock = V.st.length > 0, kc = normC(c.nombre);
       // En SAP el artículo puede estar con su CodSEIN o con el código del Excel (Ref.)
       const porAnio = (x) => V.porCli.get(`${kc}|${csDe(x)}`) || V.porCli.get(`${kc}|${String(x.codigo || '').toUpperCase()}`);
+      const mesesDe = (x) => (V.porMes.get(`${kc}|${csDe(x)}`) || V.porMes.get(`${kc}|${String(x.codigo || '').toUpperCase()}`))?.get(f.mesAnio);
+      const vm = f.mesAnio && V.aniosMes.has(f.mesAnio) ? f.mesAnio : null; // año que se ve por meses
+      const cabAnios = vm ? `${MESES_C.map((m) => `<th class="nosort num cl-mes">${m}</th>`).join('')}<th class="nosort num"><button class="cl-anio-b on" data-anio="" title="Volver a ver por años">${vm} ✕</button></th>`
+        : anios.map((a) => `<th class="nosort num">${V.aniosMes.has(a) ? `<button class="cl-anio-b" data-anio="${a}" title="Ver ${a} por meses">${a}</button>` : a}</th>`).join('');
+      const celAnios = (x) => { const pa = porAnio(x);
+        if (!vm) return anios.map((a) => `<td class="num cl-anio">${pa?.get(a) ? int(pa.get(a)) : '<span class="muted">—</span>'}</td>`).join('');
+        const ms = mesesDe(x) || [];
+        return MESES_C.map((_, i) => `<td class="num cl-anio">${ms[i] ? int(ms[i]) : '<span class="muted">—</span>'}</td>`).join('') + `<td class="num"><b>${pa?.get(vm) ? int(pa.get(vm)) : '<span class="muted">—</span>'}</b></td>`; };
       return `<section class="cl-proc">
         <h2 class="cl-proc-tit">${pr === 'Automatización' ? '⚙️' : '📏'} ${esc(pr)} <span class="muted" style="font-weight:400;font-size:.9rem">· ${int(comprados.length)} artículos · ${int(uds)} unidades</span></h2>
         <div class="grid-2 cl-grid ${anios.length || conStock ? 'cl-ancho' : ''}">
           <div class="card cl-comprado"><div class="cl-head"><h2>Lo que ha comprado</h2>${grupos.length > 1 ? `<span class="cl-expand no-print"><button class="small" data-todas="1">Expandir todo</button> <button class="small" data-todas="0">Contraer</button></span>` : ''}</div>
             ${comprados.length ? `<p class="muted no-print" style="margin:0 0 8px;font-size:.82rem">Por categoría · toca una para ver sus artículos. Se imprime tal como lo ves: las desplegadas con sus artículos y las contraídas en una línea.</p>
-              ${anios.length || conStock ? `<p class="muted cl-nota">${anios.length ? `<b>${anios[0]}–${anios[anios.length - 1]}</b>: unidades facturadas por año (SAP). ` : ''}<b>Total</b>: Excel de empresas.${conStock ? ' <b>Stock</b>: disponible hoy (en bodega menos lo comprometido en pedidos, SAP).' : ''}</p>` : ''}<div class="cl-cats">${grupos.map((g) => { const id = `${k}|${pr}|${g.nombre}`;
+              ${anios.length || conStock ? `<p class="muted cl-nota">${vm ? `<b>${vm} por meses</b>: unidades facturadas cada mes (SAP); toca <b>${vm} ✕</b> para volver a ver por años. ` : anios.length ? `<b>${anios[0]}–${anios[anios.length - 1]}</b>: unidades facturadas por año (SAP)${V.aniosMes.size ? '; toca un año para verlo por meses' : ''}. ` : ''}<b>Total</b>: Excel de empresas.${conStock ? ' <b>Stock</b>: disponible hoy (en bodega menos lo comprometido en pedidos, SAP).' : ''}</p>` : ''}<div class="cl-cats">${grupos.map((g) => { const id = `${k}|${pr}|${g.nombre}`;
               return `<details class="cl-cat" data-cat="${esc(id)}" ${abiertas.has(id) || grupos.length === 1 ? 'open' : ''}><summary><span class="cl-cat-n">${esc(g.nombre)}</span><span class="cl-cat-d">${int(g.items.length)} artículo${g.items.length === 1 ? '' : 's'} · <b>${int(g.uds)}</b> uds</span><span class="cl-cat-bar"><span style="width:${Math.max(3, (g.uds / maxUds) * 100)}%"></span></span></summary>
-                <div class="cl-tw"><table class="mini"><thead><tr><th class="nosort">Código</th><th class="nosort">Descripción</th>${anios.map((a) => `<th class="nosort num">${a}</th>`).join('')}<th class="nosort num">${anios.length ? 'Total' : 'Cantidad'}</th>${conStock ? '<th class="nosort num">Stock</th>' : ''}</tr></thead>
-                <tbody>${g.items.map((x) => { const pa = porAnio(x);
-                  return `<tr>${celdas(x)}${anios.map((a) => `<td class="num cl-anio">${pa?.get(a) ? int(pa.get(a)) : '<span class="muted">—</span>'}</td>`).join('')}<td class="num"><b>${int(x.cantidad)}</b></td>${conStock ? `<td class="num">${stockHtml(stockDe(x))}</td>` : ''}</tr>`; }).join('')}</tbody></table></div></details>`; }).join('')}</div>`
+                <div class="cl-tw"><table class="mini"><thead><tr><th class="nosort">Código</th><th class="nosort">Descripción</th>${cabAnios}<th class="nosort num">${anios.length ? 'Total' : 'Cantidad'}</th>${conStock ? '<th class="nosort num">Stock</th>' : ''}</tr></thead>
+                <tbody>${g.items.map((x) => `<tr>${celdas(x)}${celAnios(x)}<td class="num"><b>${int(x.cantidad)}</b></td>${conStock ? `<td class="num">${stockHtml(stockDe(x))}</td>` : ''}</tr>`).join('')}</tbody></table></div></details>`; }).join('')}</div>`
               : `<p class="muted">Aún no le hemos vendido artículos de ${esc(pr)}.</p>`}
           </div>
           <div class="card cl-ofrecer"><h2>Lo que podemos ofrecer</h2>
@@ -223,6 +231,7 @@
       <p class="print-filtros"><b>Proceso:</b> ${esc(f.ver === 'Todos' ? 'Automatización e Instrumentación' : f.ver)}</p>
       ${procs.map(seccion).join('')}`;
     $$('[data-ver]', root).forEach((b) => b.onclick = () => { f.ver = b.dataset.ver; ficha(root, k); });
+    $$('[data-anio]', root).forEach((b) => b.onclick = (e) => { e.preventDefault(); f.mesAnio = b.dataset.anio ? Number(b.dataset.anio) : null; ficha(root, k); });
     $$('details.cl-cat', root).forEach((d) => d.addEventListener('toggle', () => { if (d.open) abiertas.add(d.dataset.cat); else abiertas.delete(d.dataset.cat); }));
     $$('[data-todas]', root).forEach((b) => b.onclick = () => { const abrir = b.dataset.todas === '1';
       $$('details.cl-cat', b.closest('.card')).forEach((d) => { d.open = abrir; }); });
@@ -380,15 +389,22 @@
   function ventas() {
     const d = A().datos() || {}, rows = d.ventasCli || [], st = d.stock || [];
     if (vIdx && vKey === rows && vIdx.st === st) return vIdx;
-    const porCli = new Map(), anios = new Set();
+    const porCli = new Map(), porMes = new Map(), anios = new Set(), aniosMes = new Set();
     for (const r of rows) {
-      const k = `${normC(r.cliente)}|${String(r.codsein).toUpperCase()}`;
+      const k = `${normC(r.cliente)}|${String(r.codsein).toUpperCase()}`, q = Number(r.cantidad) || 0;
       if (!porCli.has(k)) porCli.set(k, new Map());
-      const m = porCli.get(k); m.set(r.anio, (m.get(r.anio) || 0) + (Number(r.cantidad) || 0)); anios.add(r.anio);
+      const m = porCli.get(k); m.set(r.anio, (m.get(r.anio) || 0) + q); anios.add(r.anio);
+      // Mes a mes (sincronizador v11 en adelante): por cliente y artículo → año → 12 meses
+      const mes = Number(r.mes);
+      if (mes >= 1 && mes <= 12) {
+        if (!porMes.has(k)) porMes.set(k, new Map());
+        const pm = porMes.get(k); if (!pm.has(r.anio)) pm.set(r.anio, Array(12).fill(0));
+        pm.get(r.anio)[mes - 1] += q; aniosMes.add(r.anio);
+      }
     }
     const stock = new Map(st.map((r) => [`${r.empresa}|${String(r.codsein).toUpperCase()}`, Number(r.disponible)]));
     const min = anios.size ? Math.min(...anios) : 0, max = Math.max(new Date().getFullYear(), ...anios);
-    vKey = rows; vIdx = { st, porCli, stock, anios: min ? Array.from({ length: max - min + 1 }, (_, i) => min + i) : [] };
+    vKey = rows; vIdx = { st, porCli, porMes, aniosMes, stock, anios: min ? Array.from({ length: max - min + 1 }, (_, i) => min + i) : [] };
     return vIdx;
   }
   // Stock disponible del artículo en su empresa (si no, en la otra); null si SAP no lo tiene como inventariable
