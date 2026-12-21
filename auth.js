@@ -91,6 +91,7 @@
   const vistasDe = (c) => (c?.rol === 'asesor' ? AREAS[areaDe(c)] : AREAS.ambas);
   function alcance(d, asesor) {
     const eq = equipoDe(d), yo = eq.find((x) => normNombre(x.asesor) === normNombre(asesor));
+    if (!normNombre(asesor)) return new Set(); // sin asesor de SAP asignado: no ve datos comerciales
     const ver = new Set([normNombre(asesor)]);
     if (yo?.cargo === 'Líder') eq.forEach((x) => ver.add(normNombre(x.asesor)));
     else if (yo?.cargo === 'Asesor comercial') eq.filter((x) => x.proceso === yo.proceso).forEach((x) => ver.add(normNombre(x.asesor)));
@@ -289,7 +290,7 @@
       if (c.rol !== 'asesor') { delete c.asesor; delete c.area; delete c.tecnico; }
       else if (!AREAS[c.area]) c.area = 'comercial';
       if (c.rol === 'asesor' && c.area === 'marketing') delete c.asesor; // solo Marketing: no recibe datos comerciales
-      if (c.rol === 'asesor' && c.area !== 'marketing' && !c.asesor) throw new Error(`Elige a qué asesor de SAP corresponde "${nombre}".`);
+      // Asesor sin usuario de SAP todavía: se puede crear y asignárselo después; mientras tanto no recibe datos comerciales
       const cruza = !rolAntes || (rolAntes === 'asesor') !== (c.rol === 'asesor');
       if (cruza && !a.clave) throw new Error('Para cambiar entre Asesor y otro rol hay que definir una contraseña nueva.');
       const id = await idUsuario(nombre);
