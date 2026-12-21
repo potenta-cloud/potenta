@@ -171,14 +171,13 @@
     const PESTS = [['resumen', 'Resumen'], ['negocios', 'Negocios'], ['equipo', esAs && !['Líder', 'Asesor comercial'].includes(window.PotentaAuth.cargo()) ? 'Por asesor' : 'Equipo']];
     if (!PESTS.some(([kk]) => kk === f.pest)) f.pest = 'resumen';
     if (f.filtAbierto == null) f.filtAbierto = window.innerWidth > 640;
-    const filtTxt = [periodoTxtF(), f.grupo !== 'Todos' ? grupoNombre(f.grupo) : '', f.prop, f.coprop && `copropietario ${f.coprop}`, f.etapa && `pasaron por ${NOMBRE[f.etapa]}`].filter(Boolean).join(' · ');
+    const filtTxt = [periodoTxtF(), f.grupo !== 'Todos' ? grupoNombre(f.grupo) : '', f.prop, f.coprop && `copropietario ${f.coprop}`, f.etapa && `etapa ${NOMBRE[f.etapa]}`].filter(Boolean).join(' · ');
 
     const chip = (attr, val, on, label = val, dis = false) => `<button class="chip ${on ? 'on' : ''}" data-${attr}="${esc(val)}" ${dis ? 'disabled' : ''}>${esc(label)}</button>`;
     const et = f.etapa ? NOMBRE[f.etapa] : '';
     const quienTxt = [f.grupo !== 'Todos' && `grupo <b>${esc(grupoNombre(f.grupo))}</b>`, f.prop && `asesor <b>${esc(f.prop)}</b>`, f.coprop && `copropietario <b>${esc(f.coprop)}</b>`].filter(Boolean).join(', ') || 'todos los asesores';
     const periodoTxt = periodoTxtF();
     const act = data.generado ? new Date(data.generado).toLocaleString('es-EC', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : '';
-    const leyenda = '<span class="sleg"><i class="s-ped"></i>Pedido <i class="s-fac"></i>Facturación <i class="s-per"></i>Perdido</span>';
     const ordenSel = `<select data-orden style="width:auto">${[['n', 'Ordenar por negocios'], ['ped', 'Ordenar por % Pedido'], ['fac', 'Ordenar por % Facturación'], ['vped', 'Ordenar por valor en Pedido'], ['vfac', 'Ordenar por valor facturado'], ['nombre', 'Ordenar por nombre']].map(([v, l]) => `<option value="${v}" ${f.orden === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
     const colHoy = f.etapa ? `<th class="nosort num">En ${esc(et)}</th>` : '';
     const celHoy = (r) => (f.etapa ? `<td class="num"><b>${int(r.hoy)}</b></td>` : '');
@@ -226,13 +225,12 @@
         </div>` : ''}</div>
 
       <p class="lead"><b>${esc(periodoTxt)}</b>, ${quienTxt}: ${f.etapa
-        ? `<b>${int(hoyEn(sel))}</b> negocios están en <b>${esc(et)}</b>. De los <b>${int(k.n)}</b> que pasaron por esa etapa, <b>${int(k.ped)}</b> están en Pedido (<b>${pct(k.pPed)}</b>) y <b>${int(k.fac)}</b> en Facturación (<b>${pct(k.pFac)}</b>).`
+        ? `<b>${int(k.n)}</b> negocios en la etapa <b>${esc(et)}</b>; <b>${int(k.ped)}</b> pasaron a Pedido (<b>${pct(k.pPed)}</b>) y <b>${int(k.fac)}</b> a Facturación (<b>${pct(k.pFac)}</b>).`
         : `<b>${int(k.n)}</b> negocios; <b>${int(k.ped)}</b> están en Pedido (<b>${pct(k.pPed)}</b>) y <b>${int(k.fac)}</b> en Facturación (<b>${pct(k.pFac)}</b>).`}</p>
 
       <div class="kpis">
         ${f.etapa
-          ? `<div class="card kpi"><div class="label">En ${esc(et)}</div><div class="value">${int(hoyEn(sel))}</div><div class="sub">${money(sel.filter((r) => r.etapa === f.etapa).reduce((s, r) => s + (r.valor || 0), 0))}</div></div>
-             <div class="card kpi"><div class="label">Pasaron por ${esc(et)}</div><div class="value">${int(k.n)}</div><div class="sub">${money(k.v)} en total</div></div>`
+          ? `<div class="card kpi"><div class="label">Total en ${esc(et)}</div><div class="value">${int(k.n)}</div><div class="sub">${money(k.v)} en total</div></div>`
           : `<div class="card kpi"><div class="label">Negocios</div><div class="value">${int(k.n)}</div><div class="sub">${money(k.v)} en total</div></div>`}
         <div class="card kpi"><div class="label">A Pedido</div><div class="value">${pct(k.pPed)}</div><div class="sub">${int(k.ped)} negocios · ${money(k.vped)}</div></div>
         <div class="card kpi"><div class="label">A Facturación</div><div class="value">${pct(k.pFac)}</div><div class="sub">${int(k.fac)} negocios · ${money(k.vfac)}</div></div>
@@ -240,13 +238,14 @@
       </div>
 
       <div class="card" style="margin-bottom:16px">
-        <div class="card-head"><h2>Negocios por etapa · ${esc(periodoTxt)}</h2>${leyenda}</div>
-        <p class="muted" style="margin-top:0;font-size:.85rem"><b>Negocios</b> y <b>Valor</b>: cuántos de los negocios creados en <b>${esc(periodoTxt)}</b> están en cada etapa, según los filtros. <b>Pasaron por</b>: los que estuvieron en esa etapa alguna vez; de ellos, cuántos llegaron a Pedido, a Facturación, se perdieron o siguen abiertos. Toca una etapa para filtrar.</p>
+        <div class="card-head"><h2>Negocios por etapa · ${esc(periodoTxt)}</h2><span class="sleg"><i class="s-ped"></i>Pedido <i class="s-fac"></i>Facturación</span></div>
+        <p class="muted" style="margin-top:0;font-size:.85rem"><b>Total</b>: negocios creados en <b>${esc(periodoTxt)}</b> que estuvieron en cada etapa, según los filtros. De ellos, cuántos pasaron a <b>Pedido</b> y a <b>Facturación</b>; los porcentajes se calculan sobre ese total. Toca una etapa para filtrar.</p>
         <div class="table-wrap flat scroll"><table>
-          <thead><tr><th class="nosort">Etapa</th><th class="nosort num">Negocios</th><th class="nosort num">Valor</th><th class="nosort num">Pasaron por</th>${cabConv}</tr></thead>
+          <thead><tr><th class="nosort">Etapa</th><th class="nosort num">Total</th><th class="nosort num">Valor</th><th class="nosort num">Pedido</th><th class="nosort num">% Pedido</th><th class="nosort num">Facturación</th><th class="nosort num">% Facturación</th><th class="nosort" style="min-width:110px"></th></tr></thead>
           <tbody>${filasEtapa.map((x) => `<tr${f.etapa === x.e ? ' class="sel"' : ''}><td>${x.c ? `<a href="#hubspot" data-fetapa="${x.e}"><b>${esc(x.n)}</b></a>` : `<b>${esc(x.n)}</b>`}</td>
-            <td class="num"><b>${int(x.hoy)}</b></td><td class="num">${money(x.vhoy)}</td>
-            ${x.c ? `<td class="num">${int(x.c.n)}</td>${celdasConv(x.c)}` : '<td class="num muted">—</td><td colspan="7"></td>'}</tr>`).join('')}</tbody>
+            ${x.c ? `<td class="num"><b>${int(x.c.n)}</b></td><td class="num">${money(x.c.v)}</td><td class="num">${int(x.c.ped)}</td><td class="num"><b>${pct(x.c.pPed)}</b></td><td class="num">${int(x.c.fac)}</td><td class="num"><b>${pct(x.c.pFac)}</b></td>
+              <td><div class="sbar" title="${pct(x.c.pPed)} Pedido · ${pct(x.c.pFac)} Facturación"><span class="s-ped" style="width:${x.c.pPed || 0}%"></span><span class="s-fac" style="width:${x.c.pFac || 0}%"></span></div></td>`
+              : `<td class="num"><b>${int(x.hoy)}</b></td><td class="num">${money(x.vhoy)}</td><td colspan="5"></td>`}</tr>`).join('')}</tbody>
         </table></div>
         <p class="muted" style="margin:10px 0 0;font-size:.85rem"><b>Pedido → Facturación:</b> de ${int(llegaronPedido.length)} negocios que llegaron a Pedido, <b>${int(aFact)}</b> pasaron a Facturación (<b>${pct(div(aFact, llegaronPedido.length))}</b>).</p>
       </div>
@@ -258,7 +257,7 @@
           <select id="h-lorden" style="width:auto" aria-label="Orden">${[['reciente', 'Más recientes'], ['antiguo', 'Más antiguos'], ['valor', 'Mayor valor']].map(([v, l]) => `<option value="${v}" ${f.lOrden === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
         </div>
         <div class="chips hs-lchips">${chip('let', '', !f.lEtapa, `Todas · ${int(sel.length)}`)}${ETAPAS.filter(([e]) => cuentaEt[e]).map(([e, n]) => chip('let', e, f.lEtapa === e, `${n} · ${int(cuentaEt[e])}`)).join('')}</div>
-        <p class="muted hs-lres">${int(enLista.length)} negocios${f.etapa ? ` que pasaron por <b>${esc(et)}</b>` : ''} · <b>${money(enLista.reduce((x, r) => x + (r.valor || 0), 0))}</b>${conOfv ? ` · ${int(enLista.filter((r) => r.ofv).length)} con OFV de SAP` : ''}. Toca un negocio para ver su detalle${conOfv ? ' y sus ofertas de venta' : ''}.</p>
+        <p class="muted hs-lres">${int(enLista.length)} negocios${f.etapa ? ` de la etapa <b>${esc(et)}</b>` : ''} · <b>${money(enLista.reduce((x, r) => x + (r.valor || 0), 0))}</b>${conOfv ? ` · ${int(enLista.filter((r) => r.ofv).length)} con OFV de SAP` : ''}. Toca un negocio para ver su detalle${conOfv ? ' y sus ofertas de venta' : ''}.</p>
         <div class="table-wrap flat"><table class="c-resp hs-lista">
           <thead><tr><th class="nosort">Negocio</th><th class="nosort">Creado</th><th class="nosort">Asesor</th><th class="nosort">Cartera</th><th class="nosort">Tipo</th><th class="nosort">Etapa</th>${conOfv ? '<th class="nosort">OFV SAP</th>' : ''}<th class="nosort num">Valor</th></tr></thead>
           <tbody>${lista.map((r) => `<tr data-neg="${esc(r.id)}" tabindex="0">
