@@ -81,7 +81,7 @@
       ['Negocios abiertos creados hace más de un año', negViejos.length ? 'warn' : 'ok', negViejos.length, val(negViejos), negViejos.length ? `Inflan el pronóstico: ciérralos o dalos por perdidos. Asesores: ${lista(unicos(negViejos.map((r) => r.propietario)), 5)}.` : ''],
     );
     const nRev = revisiones.filter((r) => r[1] === 'warn').length;
-    const optsAsesor = (sel) => `<option value="">Elige el asesor de SAP…</option>${asesores.map((x) => `<option ${x === sel ? 'selected' : ''}>${esc(x)}</option>`).join('')}`;
+    const optsAsesor = (sel, vacio = 'Elige el asesor de SAP…') => `<option value="">${vacio}</option>${asesores.map((x) => `<option ${x === sel ? 'selected' : ''}>${esc(x)}</option>`).join('')}`;
     root.innerHTML = `
       <div class="page-head"><h1>Usuarios</h1><span class="muted">${cs.length} con acceso</span></div>
       <div class="card" style="margin-bottom:16px">
@@ -92,7 +92,7 @@
             <td><b>${esc(c.usuario)}</b>${c.usuario.toLowerCase() === yo ? ' <span class="muted">(tú)</span>' : ''}</td>
             <td><select data-rol style="width:auto;min-width:132px" ${c.usuario.toLowerCase() === yo ? 'disabled title="No puedes cambiar tu propio rol"' : ''}>${Object.entries(ROLES).map(([k, l]) => `<option value="${k}" ${c.rol === k ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
             <td>${c.rol === 'asesor' ? `<select data-area style="width:auto">${optsArea(areaDe(c))}</select><label class="mk-check" title="Ve y marca sus visitas de campo en Tareas"><input type="checkbox" data-tec ${c.tecnico ? 'checked' : ''}> Técnico de campo</label>` : '<span class="muted">Todo</span>'}</td>
-            <td>${c.rol !== 'asesor' ? '<span class="muted">Toda la empresa</span>' : areaDe(c) === 'marketing' ? '<span class="muted">Solo sus actividades de marketing</span>' : `<select data-asesor>${optsAsesor(c.asesor)}</select>`}</td>
+            <td>${c.rol !== 'asesor' ? '<span class="muted">Toda la empresa</span>' : areaDe(c) === 'marketing' ? '<span class="muted">Solo sus actividades de marketing</span>' : `${c.asesor ? '' : '<span class="badge warn" style="margin-bottom:4px">Sin usuario SAP</span><br>'}<select data-asesor>${optsAsesor(c.asesor, c.asesor ? undefined : 'Asígnale su asesor de SAP…')}</select>`}</td>
             <td class="muted">${esc(c.creado || '—')}</td>
             <td class="row-actions"><button class="small" data-reset>Cambiar contraseña</button> ${c.usuario.toLowerCase() === yo ? '' : '<button class="small danger" data-del>Quitar acceso</button>'}</td>
           </tr>`).join('')}</tbody>
@@ -129,7 +129,7 @@
           <div><label for="u-nombre">Usuario</label><input id="u-nombre" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="p. ej. ivette.osorio"></div>
           <div><label for="u-rol">Rol</label><select id="u-rol">${Object.entries(ROLES).map(([k, l]) => `<option value="${k}" ${k === 'asesor' ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
           <div id="u-area-box"><label for="u-area">Área que ve</label><select id="u-area">${optsArea('comercial')}</select><label class="mk-check"><input type="checkbox" id="u-tec"> Técnico de campo</label></div>
-          <div id="u-asesor-box"><label for="u-asesor">Asesor de SAP</label><select id="u-asesor">${optsAsesor('')}</select></div>
+          <div id="u-asesor-box"><label for="u-asesor">Asesor de SAP</label><select id="u-asesor">${optsAsesor('')}</select><label class="mk-check" title="Lo creas ahora y luego le asignas su asesor de SAP en la tabla de usuarios"><input type="checkbox" id="u-sinsap"> Todavía no tiene usuario SAP (lo asigno después)</label></div>
           <div><label for="u-clave">Contraseña</label><input id="u-clave" type="password" required minlength="8" autocomplete="new-password"></div>
           <div><label for="u-clave2">Repetir contraseña</label><input id="u-clave2" type="password" required minlength="8" autocomplete="new-password"></div>
         </div>
@@ -184,9 +184,10 @@
       e.preventDefault();
       const u = $('#u-nombre', root).value.trim(), c1 = $('#u-clave', root).value, c2 = $('#u-clave2', root).value, rol = $('#u-rol', root).value;
       const area = rol === 'asesor' ? $('#u-area', root).value : undefined;
-      const asesor = rol === 'asesor' && area !== 'marketing' ? $('#u-asesor', root).value : undefined;
+      const sinSap = $('#u-sinsap', root).checked;
+      const asesor = rol === 'asesor' && area !== 'marketing' ? (sinSap ? '' : $('#u-asesor', root).value) : undefined;
       const err = validar(u, c1, c2); if (err) return aviso(err);
-      if (rol === 'asesor' && area !== 'marketing' && !asesor) return aviso('Elige a qué asesor de SAP corresponde este usuario.');
+      if (rol === 'asesor' && area !== 'marketing' && !asesor && !sinSap) return aviso('Elige a qué asesor de SAP corresponde este usuario, o marca "Todavía no tiene usuario SAP".');
       if (A.cuentas().some((c) => c.usuario.toLowerCase() === u.toLowerCase())) return aviso('Ese usuario ya existe. Usa "Cambiar contraseña" si quieres restablecerla.');
       const tecnico = rol === 'asesor' && $('#u-tec', root).checked;
       ejecutar({ altas: [{ usuario: u, clave: c1, rol, asesor, area, ...(tecnico ? { tecnico } : {}) }] }, `Agrega usuario ${u}`, `Usuario "${u}" agregado.`, e.submitter);
@@ -206,8 +207,9 @@
       try { localStorage.setItem('potenta-gh-token', t); aviso('✔ Token guardado en este navegador.'); } catch { aviso('No se pudo guardar el token en este navegador.'); }
     };
     const verAsesor = () => { const as = $('#u-rol', root).value === 'asesor';
-      $('#u-area-box', root).hidden = !as; $('#u-asesor-box', root).hidden = !as || $('#u-area', root).value === 'marketing'; };
-    $('#u-rol', root).onchange = verAsesor; $('#u-area', root).onchange = verAsesor; verAsesor();
+      $('#u-area-box', root).hidden = !as; $('#u-asesor-box', root).hidden = !as || $('#u-area', root).value === 'marketing';
+      $('#u-asesor', root).disabled = $('#u-sinsap', root).checked; };
+    $('#u-rol', root).onchange = verAsesor; $('#u-area', root).onchange = verAsesor; $('#u-sinsap', root).onchange = verAsesor; verAsesor();
     pintarPend();
     $$('tr[data-u]', root).forEach((tr) => {
       const u = tr.dataset.u;
@@ -226,15 +228,15 @@
           body: `<p class="muted" style="margin-top:0">${nuevo === 'asesor' ? 'Desde ahora solo verá sus propios datos.' : 'Desde ahora verá los datos de toda la empresa.'} Por seguridad, este cambio requiere definir una contraseña nueva para el usuario.</p>
             <div class="form-grid">
               ${nuevo === 'asesor' ? `<div class="full"><label for="rr">Área que ve</label><select id="rr" name="area">${optsArea(areaDe(antes))}</select></div>
-              <div class="full" id="ra-box"><label for="ra">Asesor de SAP <span class="muted">(no hace falta si es solo Marketing)</span></label><select id="ra" name="asesor">${optsAsesor(antes.asesor)}</select></div>` : ''}
+              <div class="full" id="ra-box"><label for="ra">Asesor de SAP <span class="muted">(no hace falta si es solo Marketing)</span></label><select id="ra" name="asesor">${optsAsesor(antes.asesor)}</select><label class="mk-check"><input type="checkbox" name="sinsap"> Todavía no tiene usuario SAP (lo asigno después)</label></div>` : ''}
               <div><label for="r1">Nueva contraseña</label><input id="r1" name="c1" type="password" required minlength="8" autocomplete="new-password"></div>
               <div><label for="r2">Repetir</label><input id="r2" name="c2" type="password" required minlength="8" autocomplete="new-password"></div>
             </div>`,
           onSubmit: (fd) => {
             const err = validar(u, fd.c1, fd.c2); if (err) return err;
-            if (nuevo === 'asesor' && fd.area !== 'marketing' && !fd.asesor) return 'Elige el asesor de SAP.';
+            if (nuevo === 'asesor' && fd.area !== 'marketing' && !fd.asesor && !fd.sinsap) return 'Elige el asesor de SAP o marca "Todavía no tiene usuario SAP".';
             rol.value = nuevo;
-            anotar(u, { rol: nuevo, clave: fd.c1, ...(nuevo === 'asesor' ? { area: fd.area, asesor: fd.area === 'marketing' ? '' : fd.asesor } : {}) });
+            anotar(u, { rol: nuevo, clave: fd.c1, ...(nuevo === 'asesor' ? { area: fd.area, asesor: fd.area === 'marketing' || fd.sinsap ? '' : fd.asesor } : {}) });
           },
         });
       };
@@ -246,9 +248,9 @@
         selR.value = areaDe(antes);
         window.openDialog({
           title: `${u}: ${AREAS[area]}`, ok: 'Aceptar',
-          body: `<p class="muted" style="margin-top:0">Para ver Comercial y HubSpot, elige de qué asesor de SAP son sus datos.</p><label for="ra2">Asesor de SAP</label><select id="ra2" name="asesor" required>${optsAsesor('')}</select>`,
-          onSubmit: (fd) => { if (!fd.asesor) return 'Elige el asesor de SAP.';
-            selR.value = area; anotar(u, { area, asesor: fd.asesor }); },
+          body: `<p class="muted" style="margin-top:0">Para ver Comercial y HubSpot, elige de qué asesor de SAP son sus datos.</p><label for="ra2">Asesor de SAP</label><select id="ra2" name="asesor">${optsAsesor('')}</select><label class="mk-check"><input type="checkbox" name="sinsap"> Todavía no tiene usuario SAP (lo asigno después)</label>`,
+          onSubmit: (fd) => { if (!fd.asesor && !fd.sinsap) return 'Elige el asesor de SAP o marca "Todavía no tiene usuario SAP".';
+            selR.value = area; anotar(u, { area, asesor: fd.sinsap ? '' : fd.asesor }); },
         });
       };
       const ct = $('[data-tec]', tr);
