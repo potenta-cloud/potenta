@@ -1,6 +1,7 @@
 /* Potenta · Clientes: qué artículos ha comprado cada empresa y qué se le puede ofrecer.
- * Los datos salen del Excel de artículos por cliente (Empresa, Cliente, Código, Descripción, Cantidad), con un libro u
- * hoja por proceso (Automatización / Instrumentación). Lo sube el administrador con "Subir archivo de empresas".
+ * Los datos salen del Excel de artículos por cliente (Empresa, Cliente, Código SAP, Código Comercial, Descripción,
+ * Cantidad Total). El proceso sale de la columna Empresa (IP Instruprocesos → Instrumentación, ST Sensortecsa →
+ * Automatización); con el formato anterior, de un libro u hoja por proceso. Lo sube el administrador con "Subir archivo de empresas".
  * "Podemos ofrecer" (sin IA): artículos que compran los clientes con compras más parecidas y que este cliente aún no
  * compra; si en un proceso no le hemos vendido nada, los más vendidos de ese proceso.
  * Lo comprado se agrupa por categoría (columna Categoría/Familia del Excel o, si no la trae, deducida de la descripción).
@@ -141,8 +142,8 @@
     const total = A().datos()?.articulos?.length || 0;
     root.innerHTML = `
       <div class="page-head"><h1>Clientes</h1>
-        <span class="head-actions">${adm ? '<button class="small-btn" id="cl-subir" title="Sube el Excel de artículos por cliente (un libro u hoja por proceso)">📤 Subir archivo de empresas</button><input type="file" id="cl-file" accept=".xlsx,.xls,.xlsm" multiple hidden> <button class="small-btn" id="cl-cat" title="Carga el catálogo PDF de Instruprocesos o Sensortecsa para mostrar la foto de cada artículo">📷 Cargar catálogo (PDF)</button>' : ''}</span></div>
-      ${!total ? `<div class="card"><p style="margin:0">${adm ? 'Aún no hay datos. Toca <b>📤 Subir archivo de empresas</b> y elige el Excel de artículos por cliente (puedes elegir los libros de Automatización e Instrumentación a la vez).' : 'El administrador aún no ha subido el archivo de empresas.'}</p></div>` : `
+        <span class="head-actions">${adm ? '<button class="small-btn" id="cl-subir" title="Sube el Excel de artículos por cliente (plantilla CLIENTES: Empresa IP/ST, Cliente, Código SAP, Código Comercial, Descripción, Cantidad Total)">📤 Subir archivo de empresas</button><input type="file" id="cl-file" accept=".xlsx,.xls,.xlsm" multiple hidden> <button class="small-btn" id="cl-cat" title="Carga el catálogo PDF de Instruprocesos o Sensortecsa para mostrar la foto de cada artículo">📷 Cargar catálogo (PDF)</button>' : ''}</span></div>
+      ${!total ? `<div class="card"><p style="margin:0">${adm ? 'Aún no hay datos. Toca <b>📤 Subir archivo de empresas</b> y elige el Excel de artículos por cliente (plantilla con las columnas Empresa, Cliente, Código SAP, Código Comercial, Descripción y Cantidad Total; la columna Empresa, IP o ST, define el proceso).' : 'El administrador aún no ha subido el archivo de empresas.'}</p></div>` : `
       <div class="card filtros">
         <div class="frow"><span class="flabel">Buscar</span><input id="cl-q" type="search" placeholder="Nombre de la empresa…" value="${esc(f.q)}" style="max-width:420px" autocomplete="off"></div>
         <div class="frow"><span class="flabel">Proceso</span><div class="chips">${['Todos', ...PROCESOS].map((p) => chip('proc', p, f.proceso === p, p)).join('')}</div></div>
@@ -269,6 +270,9 @@
     return new Promise((ok, mal) => { const s = document.createElement('script'); s.src = 'vendor/xlsx.full.min.js'; s.onload = ok; s.onerror = () => mal(new Error('No se pudo cargar el lector de Excel.')); document.head.appendChild(s); });
   }
   const procesoDe = (txt) => (/autom/i.test(txt) ? 'Automatización' : /instru/i.test(txt) ? 'Instrumentación' : '');
+  // Proceso según la columna Empresa: IP (Instruprocesos) → Instrumentación, ST (Sensortecsa) → Automatización
+  const procesoEmp = (emp) => { const e = norm(emp); return e === 'ip' || /instru/.test(e) ? 'Instrumentación' : e === 'st' || /sensor/.test(e) ? 'Automatización' : ''; };
+  const empCorta = (emp) => { const e = norm(emp); return e === 'ip' || /instru/.test(e) ? 'IP' : e === 'st' || /sensor/.test(e) ? 'ST' : String(emp ?? '').trim(); };
   // Lee una hoja: busca la fila de encabezados y las columnas Empresa, Cliente, Código, Descripción y Cantidad
   function leerHoja(ws) {
     const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null, blankrows: false });
@@ -285,7 +289,8 @@
     for (const r of aoa.slice(h + 1)) {
       const cliente = String(r[ci.cliente] ?? '').trim(), codigo = String(r[ci.codigo] ?? '').trim();
       if (!cliente || !codigo || /^total/i.test(cliente)) continue;
-      filas.push({ empresa: ci.empresa >= 0 ? String(r[ci.empresa] ?? '').trim() : '', cliente, codigo,
+      const empresa = ci.empresa >= 0 ? empCorta(r[ci.empresa]) : '';
+      filas.push({ empresa, cliente, codigo, ...(procesoEmp(empresa) ? { proceso: procesoEmp(empresa) } : {}),
         descripcion: ci.descripcion >= 0 ? String(r[ci.descripcion] ?? '').trim() : '', cantidad: Number(String(r[ci.cantidad] ?? '0').replace(/,/g, '')) || 0,
         ...(ci.categoria >= 0 && String(r[ci.categoria] ?? '').trim() ? { categoria: String(r[ci.categoria]).trim() } : {}),
         ...(ci.codsein >= 0 && String(r[ci.codsein] ?? '').trim() ? { codsein: String(r[ci.codsein]).trim().toUpperCase() } : {}) });
@@ -300,10 +305,13 @@
         const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
         for (const hn of wb.SheetNames) {
           const filas = leerHoja(wb.Sheets[hn]);
-          if (filas && filas.length) hojas.push({ id: `${file.name}::${hn}`, label: wb.SheetNames.length > 1 ? `${file.name} › ${hn}` : file.name, proceso: procesoDe(hn) || procesoDe(file.name), filas });
+          if (!filas || !filas.length) continue;
+          // Plantilla nueva: todas las filas traen IP o ST en Empresa → el proceso sale de cada fila
+          const porFila = filas.every((x) => x.proceso);
+          hojas.push({ id: `${file.name}::${hn}`, label: wb.SheetNames.length > 1 ? `${file.name} › ${hn}` : file.name, proceso: porFila ? 'auto' : procesoDe(hn) || procesoDe(file.name), porFila, filas });
         }
       }
-      if (!hojas.length) return aviso('No encontré hojas con las columnas Cliente, Código (Artículo o Comercial) y Cantidad.');
+      if (!hojas.length) return aviso('No encontré hojas con las columnas Cliente, Código (SAP o Comercial) y Cantidad.');
       dlgSubir(hojas, root);
     } catch (e) { aviso(e.message || String(e)); }
   }
@@ -312,15 +320,15 @@
     window.openDialog({
       title: 'Subir archivo de empresas',
       ok: 'Guardar y publicar',
-      body: `<p class="muted" style="margin-top:0">Revisa a qué proceso corresponde cada hoja. Se <b>reemplazan</b> los datos de los procesos que subas; los demás se conservan.</p>
+      body: `<p class="muted" style="margin-top:0">El proceso de cada artículo sale de la columna <b>Empresa</b>: <b>IP</b> → Instrumentación y <b>ST</b> → Automatización. Se <b>reemplazan</b> los datos de los procesos que subas; los demás se conservan.</p>
         <table class="mini"><thead><tr><th>Hoja</th><th class="num">Filas</th><th class="num">Clientes</th><th>Proceso</th></tr></thead><tbody>
         ${hojas.map((h, i) => `<tr><td>${esc(h.label)}</td><td class="num">${int(h.filas.length)}</td><td class="num">${int(new Set(h.filas.map((x) => norm(x.cliente))).size)}</td>
-          <td><select name="p${i}" style="width:auto"><option value="">No subir</option>${PROCESOS.map((p) => `<option ${h.proceso === p ? 'selected' : ''}>${p}</option>`).join('')}</select></td></tr>`).join('')}
+          <td><select name="p${i}" style="width:auto"><option value="">No subir</option>${h.porFila ? `<option value="auto" selected>Según Empresa · IP ${int(h.filas.filter((x) => x.empresa === 'IP').length)} · ST ${int(h.filas.filter((x) => x.empresa === 'ST').length)}</option>` : ''}${PROCESOS.map((p) => `<option ${h.proceso === p ? 'selected' : ''}>${p}</option>`).join('')}</select></td></tr>`).join('')}
         </tbody></table>
         <label for="cl-tok" style="margin-top:10px;display:block">Token de GitHub</label><input id="cl-tok" name="token" type="password" value="${esc(A().token() || '')}" autocomplete="off">`,
       onSubmit: (fd) => {
         if (!fd.token) return 'Falta el token de GitHub.';
-        const nuevas = hojas.flatMap((h, i) => (fd[`p${i}`] ? h.filas.map((x) => ({ ...x, proceso: fd[`p${i}`] })) : []));
+        const nuevas = hojas.flatMap((h, i) => (fd[`p${i}`] ? h.filas.map((x) => ({ ...x, proceso: fd[`p${i}`] === 'auto' ? x.proceso : fd[`p${i}`] })) : []));
         if (!nuevas.length) return 'Elige el proceso de al menos una hoja.';
         const procs = new Set(nuevas.map((x) => x.proceso));
         // Suma filas repetidas (mismo proceso, empresa, cliente y código)
